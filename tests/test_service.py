@@ -203,3 +203,38 @@ def test_project_and_criteria_management_and_doc_delete(client, tmp_path):
     sync_doc = upload(c, p2, '로컬동기화문서.txt', '로컬 백업 내용', 'APP-99', '기타')
     assert (test_local_dir / '로컬동기화문서.txt').exists()
     assert (test_local_dir / '로컬동기화문서.txt').read_text() == '로컬 백업 내용'
+
+def test_ai_features_and_settlement(client):
+    c = client
+    p = project(c, 'AI기능검증사업')
+
+    # 1. 01 기획 브레인스토밍 테스트 (다회차 3라운드 토론)
+    b_res = c.post(f'/api/projects/{p}/planning/brainstorm', json={
+        'topic': '청년 창업 생태계 활성화',
+        'target': '만 39세 이하 청년',
+        'budget': '3억원'
+    })
+    assert b_res.status_code == 200
+    b_data = b_res.json()
+    assert len(b_data['dialogue']) >= 7
+    assert any(d.get('round') == 3 for d in b_data['dialogue'])
+    assert '청년' in b_data['draft_plan']['target_audience']
+
+    # 2. 02 공고문 기준 자동 발췌 테스트
+    upload(c, p, '모집공고.txt', '필수 제출서류: 참가신청서, 사업계획서, 개인정보수집동의서, 사업자등록증\n지원내용: 총사업비 및 정부지원금 매칭')
+    crit_auto = c.post(f'/api/projects/{p}/criteria/auto-extract')
+    assert crit_auto.status_code == 200
+    ca_data = crit_auto.json()
+    assert '사업계획서' in ca_data['required']
+    assert '총사업비' in ca_data['fields']
+
+    # 3. 06 성과 분석 및 결과보고서 출력 테스트 (다회차 3라운드 회의)
+    set_res = c.post(f'/api/projects/{p}/settlement/analyze')
+    assert set_res.status_code == 200
+    s_data = set_res.json()
+    assert len(s_data['dialogue']) >= 5
+    assert any(d.get('round') == 3 for d in s_data['dialogue'])
+
+    exp_res = c.get(f'/api/projects/{p}/settlement/export')
+    assert exp_res.status_code == 200
+    assert len(exp_res.content) > 100

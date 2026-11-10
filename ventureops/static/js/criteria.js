@@ -39,6 +39,13 @@ document.addEventListener('DOMContentLoaded', async () => {
           ${criteria ? badge('v' + criteria.version + ' 적용 중', 'good') : badge('기준 미확정', 'warn')}
         </div>
 
+        <div class="row" style="justify-content: space-between; align-items: center; padding: 8px 12px; background: #f2f8f5; border-radius: 6px; border: 1px solid var(--border);">
+          <span style="font-size: 12px; color: var(--navy); font-weight: 500;">공고 문서가 등록되어 있다면 AI가 필수 서류와 필드를 자동 발췌합니다.</span>
+          <button type="button" class="primary" id="autoExtractCriteriaBtn" style="font-size: 12px; padding: 5px 12px; background: var(--teal); border-color: var(--teal);">
+            🤖 공고문 AI 기준 자동 발췌
+          </button>
+        </div>
+
         <label>
           대조할 기준 공고 문서 선택 <small class="muted">(사업 공통 문서)</small>
         </label>
@@ -150,6 +157,32 @@ document.addEventListener('DOMContentLoaded', async () => {
   };
 
   $('#openUploadCriteriaDocBtn')?.addEventListener('click', () => openUploadCommonDocModal());
+
+  $('#autoExtractCriteriaBtn')?.addEventListener('click', async () => {
+    const btn = $('#autoExtractCriteriaBtn');
+    btn.disabled = true;
+    btn.textContent = '공고문 분석 중...';
+    try {
+      const res = await post(`/api/projects/${state.p}/criteria/auto-extract`, {});
+      if (res.required && res.required.length > 0) {
+        $('#critRequiredInput').value = res.required.join(', ');
+      }
+      if (res.fields && res.fields.length > 0) {
+        $('#critFieldsInput').value = res.fields.join(', ');
+      }
+      if (res.source_documents && res.source_documents.length > 0) {
+        document.querySelectorAll('input[name="documents"]').forEach(cb => {
+          if (res.source_documents.includes(cb.value)) cb.checked = true;
+        });
+      }
+      toast('공고문에서 필수 서류 및 추출 항목을 자동 발췌하여 입력했습니다.');
+    } catch (err) {
+      alert(err.message || '공고문 자동 발췌 실패');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '🤖 공고문 AI 기준 자동 발췌';
+    }
+  });
 });
 
 function loadCriteriaIntoForm(cId) {

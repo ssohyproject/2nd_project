@@ -593,7 +593,7 @@ function selectRunItem(runId) {
   window.location.href = `${currentPath}?p=${encodeURIComponent(state.p)}&runId=${encodeURIComponent(runId)}`;
 }
 
-function openNewRunModal(defaultApplicant = '') {
+async function openNewRunModal(defaultApplicant = '') {
   const applicants = [...new Set((state.data?.documents || []).filter(d => d.allowed && d.applicant).map(d => d.applicant))];
   const criteria = state.data?.criteria?.[0];
 
@@ -607,6 +607,15 @@ function openNewRunModal(defaultApplicant = '') {
     location.href = `/applicants?p=${encodeURIComponent(state.p)}`;
     return;
   }
+
+  let health = { ollama: false, models: [] };
+  try {
+    health = await get('/api/system/health');
+  } catch (e) {
+    // health check failure fallback
+  }
+
+  const hasOllama = health.ollama && health.models && health.models.length > 0;
 
   dialog(`
     <h2>새 AI 서류 검토 실행</h2>
@@ -622,13 +631,22 @@ function openNewRunModal(defaultApplicant = '') {
       <div class="mode-cards" style="display: flex; flex-direction: column; gap: 8px;">
         <label class="mode-card selected" style="padding: 12px; border: 2px solid var(--teal); border-radius: 8px; cursor: pointer; background: #f2f8f5;">
           <input type="radio" name="mode" value="B0" checked style="margin-right: 6px;">
-          <strong>B0 · 규칙 기반 초고속 검토 (권장 · 즉시 완료)</strong>
-          <p class="muted" style="margin: 4px 0 0 24px; font-size: 12px;">정규식과 고속 키워드 매핑으로 신청 서류의 핵심 필드를 즉시 대조합니다.</p>
+          <strong>B0 · 스마트 규칙 기반 초고속 검토 (권장 · 즉시 완료)</strong>
+          <p class="muted" style="margin: 4px 0 0 24px; font-size: 12px;">동의어 매핑과 고속 정규식·표 구조 분석으로 신청 서류의 핵심 필드를 즉시 대조합니다. (외부/로컬 모델 불필요)</p>
         </label>
         <label class="mode-card" style="padding: 12px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer;">
           <input type="radio" name="mode" value="B1" style="margin-right: 6px;">
-          <strong>B1 · 로컬 Ollama 모델 심층 추출</strong>
-          <p class="muted" style="margin: 4px 0 0 24px; font-size: 12px;">로컬 LLM이 비정형 서류의 문맥을 읽고 항목을 정밀 추출합니다.</p>
+          <strong>B1 · 로컬 Ollama 모델 심층 독해 (Local LLM)</strong>
+          <p class="muted" style="margin: 4px 0 0 24px; font-size: 12px;">로컬 LLM이 비정형 서류의 문맥을 읽고 항목을 정밀 추출합니다. ${hasOllama ? '<span class="badge good" style="font-size:10px;">Ollama 연결됨</span>' : '<span class="badge warn" style="font-size:10px;">Ollama 미실행 (선택 시 B0 자동 전환)</span>'}</p>
+        </label>
+      </div>
+
+      <div id="modelSelectGroup" style="display: none; margin-top: 6px;">
+        <label>
+          로컬 LLM 모델 선택
+          <select name="model" style="width: 100%; padding: 8px;">
+            ${hasOllama ? health.models.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('') : '<option value="">설치된 Ollama 모델 없음</option>'}
+          </select>
         </label>
       </div>
 
@@ -639,6 +657,29 @@ function openNewRunModal(defaultApplicant = '') {
     </form>
   `);
 
+  const modeRadios = document.querySelectorAll('input[name="mode"]');
+  const modelGroup = $('#modelSelectGroup');
+  modeRadios.forEach(radio => {
+    radio.addEventListener('change', (e) => {
+      document.querySelectorAll('.mode-card').forEach(c => {
+        c.classList.remove('selected');
+        c.style.border = '1px solid var(--border)';
+        c.style.background = '#fff';
+      });
+      const card = e.target.closest('.mode-card');
+      if (card) {
+        card.classList.add('selected');
+        card.style.border = '2px solid var(--teal)';
+        card.style.background = '#f2f8f5';
+      }
+      if (e.target.value === 'B1') {
+        if (modelGroup) modelGroup.style.display = 'block';
+      } else {
+        if (modelGroup) modelGroup.style.display = 'none';
+      }
+    });
+  });
+
   $('#newRunModalForm').onsubmit = async (e) => {
     e.preventDefault();
     const btn = $('#submitNewRunBtn');
@@ -646,14 +687,15 @@ function openNewRunModal(defaultApplicant = '') {
     btn.textContent = '검토 진행 중...';
 
     const fd = new FormData(e.target);
-    const mode = fd.get('mode');
+    const mode = fd.get('mode') || 'B0';
     const applicant = fd.get('applicant');
+    const selectedModel = fd.get('model') || '';
 
     try {
       const res = await post(`/api/projects/${state.p}/runs`, {
         applicant: applicant,
         mode: mode,
-        model: '',
+        model: selectedModel,
         request_id: (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : (Date.now() + '-' + Math.random().toString(36).substring(2))
       });
 

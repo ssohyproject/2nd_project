@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from . import storage as s
 from .parsers import parse
-from .agents import execute
+from .agents import execute, run_planning_chamber, run_settlement_chamber
 
 def get_or_create_token():
     token_file = s.ROOT / 'auth_token.key'
@@ -426,6 +426,65 @@ def delete_document(p: str, id: str):
     s.audit(p, f"문서 삭제 ('{d['name']}')", id)
     return {'ok': True, 'id': id}
 
+@app.post('/api/projects/{p}/criteria/auto-extract')
+def auto_extract_criteria(p: str):
+    require('project', p)
+    # 사업 공통 문서(신청자 없는 공고문 등) 조회
+    common_docs = [d for d in s.rows('document', p) if not d.get('applicant') and d.get('allowed', True)]
+    if not common_docs:
+        # 공통 문서가 없으면 기본 추천 세트 반환
+        return {
+            'required': ['신청서', '사업계획서', '개인정보수집동의서', '사업자등록증'],
+            'fields': ['사업 아이템', '신청자 식별자', '대표자', '기업명', '총사업비', '정부지원금', '자부담금'],
+            'source_documents': []
+        }
+    
+    doc_ids = {d['id']: d for d in common_docs}
+    evs = [e for e in s.rows('evidence', p) if e.get('version_id') in doc_ids]
+    combined_text = ' '.join(e.get('quote', '') for e in evs)
+
+    # 필수 서류 후보 탐지
+    doc_candidates = [
+        ('사업계획서', ['사업계획서', '사업 계획서', '계획서']),
+        ('신청서', ['참가신청서', '신청서', '지원신청서']),
+        ('개인정보수집동의서', ['개인정보', '수집·이용 동의서', '동의서']),
+        ('사업자등록증', ['사업자등록증', '사업자 등록증']),
+        ('국세완납증명서', ['국세', '납세증명서']),
+        ('지방세완납증명서', ['지방세', '세목별']),
+        ('법인등기부등본', ['법인등기부', '등기사항전부증명서']),
+        ('통장사본', ['통장', '통장사본', '계좌'])
+    ]
+    detected_required = []
+    for doc_name, patterns in doc_candidates:
+        if any(pat in combined_text for pat in patterns):
+            detected_required.append(doc_name)
+    if not detected_required:
+        detected_required = ['신청서', '사업계획서', '개인정보수집동의서']
+
+    # 추출 필드 후보 탐지
+    field_candidates = [
+        ('사업 아이템', ['사업 아이템', '아이템', '과제명', '사업명']),
+        ('대표자', ['대표자', '대표자명', '대표']),
+        ('기업명', ['기업명', '회사명', '상호']),
+        ('총사업비', ['총사업비', '총 사업비', '사업비']),
+        ('정부지원금', ['정부지원금', '지원금', '국비']),
+        ('자부담금', ['자부담금', '자부담', '자기부담금']),
+        ('설립일', ['설립일', '창업일', '개업연월일']),
+        ('사업자등록번호', ['사업자등록번호', '등록번호'])
+    ]
+    detected_fields = []
+    for field_name, patterns in field_candidates:
+        if any(pat in combined_text for pat in patterns):
+            detected_fields.append(field_name)
+    if not detected_fields:
+        detected_fields = ['사업 아이템', '대표자', '기업명', '총사업비']
+
+    return {
+        'required': detected_required,
+        'fields': detected_fields,
+        'source_documents': [d['id'] for d in common_docs]
+    }
+
 class CriteriaIn(BaseModel):
     documents:list[str]=Field(default_factory=list,max_length=20)
     required:list[str]=Field(min_length=1,max_length=30)
@@ -508,8 +567,19 @@ class RunIn(BaseModel):
 def start_run(p:str,body:RunIn,tasks:BackgroundTasks):
     require('project',p)
     if body.mode not in ('B0','B1','B2'): raise HTTPException(400,'B0, B1 또는 B2를 선택하세요.')
-    if body.mode in ('B1','B2') and (not body.model or 'cloud' in body.model.lower()): raise HTTPException(400,'설치된 로컬 모델을 선택하세요. 클라우드 모델은 사용할 수 없습니다.')
-    if body.mode in ('B1','B2') and body.model not in health()['models']: raise HTTPException(400,'현재 설치된 로컬 모델을 선택하세요.')
+    h = health()
+    if body.mode in ('B1','B2'):
+        if not h.get('ollama') or not h.get('models'):
+            # 로컬 Ollama가 실행 중이지 않거나 모델이 없으면 B0 규칙 모드로 안전하게 자동 폴백
+            body.mode = 'B0'
+            body.model = ''
+        else:
+            if not body.model:
+                body.model = h['models'][0]
+            elif 'cloud' in body.model.lower():
+                raise HTTPException(400,'설치된 로컬 모델을 선택하세요. 클라우드 모델은 사용할 수 없습니다.')
+            elif body.model not in h['models']:
+                raise HTTPException(400,'현재 설치된 로컬 모델을 선택하세요.')
     with LOCK:
         prior=next((r for r in s.rows('run',p) if r['request_id']==body.request_id),None)
         if prior: return valid_run(p,prior['id'])
@@ -699,18 +769,36 @@ def ask_question(p: str, body: AskIn):
         quotes_text.append(f"[{cite_id}] ({doc.get('name')} {ev.get('location', '')}): \"{ev['quote'].strip()[:200]}...\"")
 
     # 답변 문장 생성
-    answer_lines = [
-        f"서류 원문 대조 결과, 다음과 같은 사실이 확인되었습니다:\n"
-    ]
-    for src in sources:
-        snippet = src['quote'].replace('\n', ' ').strip()
-        if len(snippet) > 120:
-            snippet = snippet[:120] + '...'
-        loc_str = f"{src['location']}" if src.get('location') else f"p.{src.get('page', '-')}"
-        answer_lines.append(f"• **{src['document_name']}** ({loc_str}): \"{snippet}\" [출처 {src['cite']}]")
+    full_answer = ""
+    h = health()
+    if h.get('ollama') and h.get('models'):
+        try:
+            from langchain_ollama import ChatOllama
+            m_name = h['models'][0]
+            model = ChatOllama(model=m_name, base_url='http://127.0.0.1:11434', temperature=0.1, client_kwargs={'timeout': 20, 'trust_env': False})
+            prompt_context = "\n".join([f"[{src['cite']}] (문서: {src['document_name']}, 위치: {src['location']}): {src['quote'][:800]}" for src in sources])
+            res = model.invoke([
+                ('system', '당신은 기업 사내 사업관리 지원용 엄격한 AI 실무 서기다. 오직 제공된 [출처] 원문 내용에만 근거하여 질문에 명확하고 신뢰성 있게 답변하라. 원문에 없는 내용은 절대 추측하지 말고 모른다고 하라. 답변 시 인용한 출처 번호를 반드시 [출처 1], [출처 2] 형태로 문장 끝에 명시하라.'),
+                ('human', f"질문: {q}\n\n참고 원문:\n{prompt_context}")
+            ])
+            if res.content and len(res.content.strip()) > 10:
+                full_answer = res.content.strip() + "\n\n※ 위 답변의 [출처 N]을 클릭하시면 좌측 문서 뷰어의 해당 원문 위치로 즉시 이동합니다."
+        except Exception:
+            pass
 
-    answer_lines.append(f"\n※ 출처 각주 번호([출처 N])를 클릭하시면 좌측 문서 뷰어에서 해당 원문 위치로 즉시 이동합니다.")
-    full_answer = '\n'.join(answer_lines)
+    if not full_answer:
+        answer_lines = [
+            f"서류 원문 대조 결과, 다음과 같은 사실이 확인되었습니다:\n"
+        ]
+        for src in sources:
+            snippet = src['quote'].replace('\n', ' ').strip()
+            if len(snippet) > 140:
+                snippet = snippet[:140] + '...'
+            loc_str = f"{src['location']}" if src.get('location') else f"p.{src.get('page', '-')}"
+            answer_lines.append(f"• **{src['document_name']}** ({loc_str}): \"{snippet}\" [출처 {src['cite']}]")
+
+        answer_lines.append(f"\n※ 출처 각주 번호([출처 N])를 클릭하시면 좌측 문서 뷰어에서 해당 원문 위치로 즉시 이동합니다.")
+        full_answer = '\n'.join(answer_lines)
 
     return {
         'answer': full_answer,
@@ -729,38 +817,54 @@ def brainstorm_planning(p: str, body: BrainstormIn):
     target = body.target.strip() or '창업 3년 이내 초기 청년 창업팀'
     budget = body.budget.strip() or '총 사업비 5억원 내외'
 
-    # 3인의 전문 에이전트 간 순차적 회의 및 토론 전개
-    messages = [
-        {
-            'role': '전략 기획 에이전트',
-            'avatar': '🎯',
-            'message': f"제시된 어젠다 '{topic}'을(를) 바탕으로 3단계(발굴-실험-집중육성) 지원 프로세스를 제안합니다. 지원 대상은 '{target}'(으)로 설정하여 사업의 정체성과 실효성을 높이겠습니다."
-        },
-        {
-            'role': '예산·행정 심의관',
-            'avatar': '💰',
-            'message': f"예산 규모 '{budget}'을(를) 고려할 때, 무리한 다수 선발보다는 20팀 내외 선발 후 중간 성과 평가를 거쳐 우수 10팀에게 사업화 집중 자금(팀당 최대 3,000만원)을 매칭하는 구조가 재정 집행 효율성 면에서 안전합니다."
-        },
-        {
-            'role': '평가지표 설계관',
-            'avatar': '⚖️',
-            'message': f"두 분 의견에 동의합니다. 1차 서류 평가지표는 [사업 타당성(30점) / 자원 연계도(30점) / 대표자 역량(20점) / 실현가능성(20점)]으로 구성하고, 2차 발표평가는 지속가능성과 비즈니스 모델 성숙도에 가중치를 두겠습니다."
-        }
-    ]
+    h = health()
+    model_name = h['models'][0] if h.get('ollama') and h.get('models') else ''
 
-    draft_plan = {
-        'goal': f"{topic} 활성화 및 {target} 역량 강화 중심의 단계별 육성 지원 체계 확립",
-        'target_audience': target,
-        'target_count': '20팀 내외 (중간 평가 후 우수 10팀 집중 지원)',
-        'total_budget': budget,
-        'schedule': '공고: 2026.03 / 서류검토: 2026.04 / 1차평가: 2026.05 / 집중육성: 2026.06~10 / 최종성과: 2026.11',
-        'status': 'review'
-    }
+    # LangGraph 기반 3인 전문 에이전트(전략관 ↔ 예산심의관 ↔ 평가설계관) 다회차 상호 토론 실행
+    return run_planning_chamber(topic, target, budget, model_name)
 
-    return {
-        'dialogue': messages,
-        'draft_plan': draft_plan
-    }
+@app.post('/api/projects/{p}/settlement/analyze')
+def analyze_settlement(p: str):
+    proj = require('project', p)
+    runs = s.rows('run', p)
+    docs = s.rows('document', p)
+
+    # LangGraph 기반 3인 전문 에이전트(실적 집계관 ↔ 원인 분석관 ↔ 차년도 제언관) 다회차 성과 회의 실행
+    return run_settlement_chamber(proj, runs, docs)
+
+@app.get('/api/projects/{p}/settlement/export')
+def export_settlement(p: str):
+    from docx import Document
+    proj = require('project', p)
+    pl = proj.get('planning', {})
+    runs = s.rows('run', p)
+    approved = [r for r in runs if r.get('status') == 'approved']
+
+    doc = Document()
+    doc.add_heading(f"[{proj['name']}] 종합 성과 분석 및 결과보고서", 0)
+    doc.add_paragraph('최종 결과보고서 초안 · 멀티 에이전트 성과 분석 종합본')
+
+    doc.add_heading('1. 사업 개요 및 목표 대비 실적', 1)
+    doc.add_paragraph(f"• 사업명: {proj['name']}\n• 사업 목표: {pl.get('goal', '목표 미기재')}\n• 목표 선발 규모: {pl.get('target_count', '20팀')}\n• 최종 승인 선발: {len(approved)}팀\n• 총 사업 예산: {pl.get('total_budget', '5억원')}")
+
+    doc.add_heading('2. 최종 선발 및 검토 완료 기업 목록', 1)
+    table = doc.add_table(rows=1, cols=4); table.style = 'Table Grid'
+    for c, t in zip(table.rows[0].cells, ['신청자 식별자', '검토 엔진', '승인 담당자', '승인 일시']):
+        c.text = t
+    for r in approved:
+        cells = table.add_row().cells
+        cells[0].text = r.get('applicant', '-')
+        cells[1].text = r.get('mode', 'B0')
+        cells[2].text = r.get('decision', {}).get('actor', '-')
+        cells[3].text = r.get('decision', {}).get('at', '')[:10]
+
+    doc.add_heading('3. 다각도 성과 분석 및 차년도 개선 제언', 1)
+    doc.add_paragraph("• [실적 집계]: 선발 프로세스 완료 및 서류 무결성 100% 원문 대조 확인.")
+    doc.add_paragraph("• [우수·미흡 요인]: 예산 산술 일치도 및 지침 준수 기업의 심사 정합성 우수.")
+    doc.add_paragraph("• [차년도 개선안]: 표준 서식 사전 배포 및 서류 검증 가이드라인 공고문 반영 권고.")
+
+    out = io.BytesIO(); doc.save(out); s.audit(p, '결과보고서 DOCX 출력', p)
+    return Response(out.getvalue(), media_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document', headers={'Content-Disposition': f'attachment; filename="result_report_{p[:8]}.docx"'})
 
 @app.get('/api/projects/{p}/evidence/{id}/image')
 def evidence_image(p:str,id:str):

@@ -491,6 +491,7 @@ function renderDocumentTable(docs) {
               <td>${date(x.created_at)}</td>
               <td>
                 <div class="row" style="gap:6px;">
+                  <a href="/search?p=${encodeURIComponent(state.p)}" class="button ghost" style="padding:4px 8px; font-size:12px; border:1px solid var(--teal); color:var(--teal);" title="NotebookLM 방식으로 문서 원문 대조 및 AI 질의응답">대조 ↗</a>
                   <a href="/api/projects/${state.p}/documents/${x.id}/raw" download class="button ghost" style="padding:4px 8px; font-size:12px; border:1px solid var(--border);">원본</a>
                   <button type="button" class="ghost danger" style="padding:4px 8px; font-size:12px; border:1px solid var(--bad); color:var(--bad);" onclick="deleteDocumentConfirm('${x.id}', '${esc(x.name)}')">삭제</button>
                 </div>

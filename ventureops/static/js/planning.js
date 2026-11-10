@@ -21,8 +21,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     ${title(
       'STEP 01 · PLANNING',
       '사업 기획 및 추진계획 수립',
-      '사업 목적, 선발 규모, 예산, 일정을 정의하고 사업계획서 초안을 확정합니다.',
+      '사업 목적, 선발 규모, 예산, 일정을 정의하고 사업계획서 초안을 확정합니다. <b>전문 멀티 에이전트 토론 회의실</b>을 통해 최적의 기획안 초안을 도출할 수 있습니다.',
       `<div class="row" style="gap: 8px;">
+        <button type="button" class="outline" id="openBrainstormBtn" style="border-color: var(--teal); color: var(--teal); font-weight: 600; display: inline-flex; align-items: center; gap: 4px;">
+          🤖 AI 기획 브레인스토밍 토론실
+        </button>
         <a href="/api/projects/${state.p}/export/plan" download class="button ghost" style="border: 1px solid var(--border); padding: 8px 14px; text-decoration: none; display: inline-flex; align-items: center; gap: 4px;">
           📄 사업계획서 DOCX 다운로드
         </a>
@@ -148,7 +151,146 @@ document.addEventListener('DOMContentLoaded', async () => {
   };
 
   $('#uploadCriteriaDocBtn')?.addEventListener('click', () => openUploadCommonDocModal());
+  $('#openBrainstormBtn')?.addEventListener('click', () => openBrainstormModal());
 });
+
+function openBrainstormModal() {
+  const currentPlan = state.data?.project?.planning || {};
+  dialog(`
+    <h2>🤖 AI 기획 브레인스토밍 토론실 (Chamber)</h2>
+    <p class="muted" style="margin: 0 0 12px 0; font-size: 13px;">
+      <b>3인의 전문 페르소나 에이전트</b>(전략 기획관, 예산·행정 심의관, 평가지표 설계관)가 회의를 열어 최적의 사업 추진 계획을 도출합니다.
+    </p>
+
+    <form id="brainstormForm" class="stack" style="gap: 12px;">
+      <label>
+        사업 기획 어젠다 / 핵심 주제
+        <input name="topic" required placeholder="예: 지역 자원 연계 청년 창업 육성 사업, AI 기반 혁신 스타트업 발굴" value="${esc(currentPlan.goal || state.data?.project?.name || '')}">
+      </label>
+
+      <div class="fields">
+        <label>
+          주요 지원 타겟
+          <input name="target" placeholder="예: 창업 3년 이내 초기 청년 창업팀" value="${esc(currentPlan.target_audience || '만 39세 이하 청년 창업팀')}">
+        </label>
+        <label>
+          예산 규모
+          <input name="budget" placeholder="예: 총 사업비 5억원 내외" value="${esc(currentPlan.total_budget || '총 사업비 5억원 내외')}">
+        </label>
+      </div>
+
+      <div class="row" style="justify-content: flex-end; gap: 8px;">
+        <button type="button" data-action="close" class="ghost" style="border: 1px solid var(--border);">닫기</button>
+        <button type="submit" id="startBrainstormBtn" class="primary" style="background: var(--teal); border-color: var(--teal);">
+          🚀 전문 에이전트 실시간 토론 시작
+        </button>
+      </div>
+    </form>
+
+    <div id="brainstormResultArea" style="display: none; margin-top: 16px; border-top: 1px solid var(--border); padding-top: 14px;">
+      <h3 style="margin: 0 0 10px 0; font-size: 14px;">💬 에이전트 간 토론 회의록 피드</h3>
+      <div id="dialogueFeed" style="display: flex; flex-direction: column; gap: 10px; max-height: 240px; overflow-y: auto; background: #f8fafc; padding: 12px; border-radius: 8px; border: 1px solid var(--border);"></div>
+
+      <div class="card" style="margin-top: 12px; padding: 12px; background: #f2f8f5; border: 1px solid var(--teal);">
+        <strong style="color: var(--teal); font-size: 13px;">📋 토론 합의 기획안 초안 도출</strong>
+        <div id="draftPlanSummary" style="font-size: 12px; line-height: 1.6; margin-top: 6px;"></div>
+        <button type="button" id="applyPlanToFormBtn" class="primary" style="width: 100%; margin-top: 10px;">
+          ✨ 이 기획안 초안을 입력 폼에 즉시 적용하기
+        </button>
+      </div>
+    </div>
+  `);
+
+  $('#brainstormForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = $('#startBrainstormBtn');
+    btn.disabled = true;
+    btn.textContent = '3인 에이전트 회의 진행 중...';
+
+    const fd = new FormData(e.target);
+    const payload = {
+      topic: fd.get('topic')?.trim() || '',
+      target: fd.get('target')?.trim() || '',
+      budget: fd.get('budget')?.trim() || ''
+    };
+
+    try {
+      const res = await post(`/api/projects/${state.p}/planning/brainstorm`, payload);
+      
+      const resArea = $('#brainstormResultArea');
+      const feed = $('#dialogueFeed');
+      const draftArea = $('#draftPlanSummary');
+      
+      if (resArea && feed && draftArea) {
+        resArea.style.display = 'block';
+        feed.innerHTML = '';
+        
+        const roundTitles = {
+          1: '🥊 [1라운드] 전략 입론 및 현실성·변별력 교차 검증',
+          2: '⚡ [2라운드] 상호 비판 수용 및 사다리형 절충안 도출',
+          3: '🤝 [3라운드] 부문별 합의 및 최종 기획안 의결'
+        };
+
+        let currentRound = 0;
+        for (const d of res.dialogue) {
+          const rNum = d.round || 1;
+          if (rNum !== currentRound) {
+            currentRound = rNum;
+            const rHeader = document.createElement('div');
+            rHeader.style.cssText = 'padding: 4px 8px; font-weight: 700; font-size: 11px; color: var(--navy); background: #e2e8f0; border-radius: 4px; margin: 4px 0;';
+            rHeader.textContent = roundTitles[rNum] || `[라운드 ${rNum}]`;
+            feed.appendChild(rHeader);
+          }
+
+          const card = document.createElement('div');
+          const isStrategy = d.role.includes('전략');
+          const isBudget = d.role.includes('예산');
+          const borderColor = isStrategy ? 'var(--teal)' : isBudget ? '#eab308' : '#6366f1';
+          card.style.cssText = `background: #fff; padding: 10px 12px; border-radius: 6px; border-left: 4px solid ${borderColor}; border-top: 1px solid #e2e8f0; border-right: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; animation: fadeIn 0.3s ease;`;
+          card.innerHTML = `
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+              <span style="font-weight: 700; font-size: 12px; color: var(--navy);">${d.avatar} ${esc(d.role)}</span>
+              <span class="badge" style="font-size: 10px;">Round ${rNum}</span>
+            </div>
+            <div style="font-size: 12px; line-height: 1.55; color: #1e293b;">
+              ${esc(d.message)}
+            </div>
+          `;
+          feed.appendChild(card);
+          feed.scrollTop = feed.scrollHeight;
+          // 회의 피드 순차 출력 애니메이션 효과
+          await new Promise(resolve => setTimeout(resolve, 180));
+        }
+
+        const p = res.draft_plan;
+        draftArea.innerHTML = `
+          <div><b>• 목표:</b> ${esc(p.goal)}</div>
+          <div><b>• 대상:</b> ${esc(p.target_audience)} (${esc(p.target_count)})</div>
+          <div><b>• 예산:</b> ${esc(p.total_budget)}</div>
+          <div><b>• 일정:</b> ${esc(p.schedule)}</div>
+        `;
+
+        $('#applyPlanToFormBtn').onclick = () => {
+          const form = $('#planningForm');
+          if (form) {
+            if (p.goal) form.querySelector('[name="goal"]').value = p.goal;
+            if (p.target_audience) form.querySelector('[name="target_audience"]').value = p.target_audience;
+            if (p.target_count) form.querySelector('[name="target_count"]').value = p.target_count;
+            if (p.total_budget) form.querySelector('[name="total_budget"]').value = p.total_budget;
+            if (p.schedule) form.querySelector('[name="schedule"]').value = p.schedule;
+          }
+          toast('기획안 초안이 입력 폼에 반영되었습니다!');
+          $('#modal').close();
+        };
+      }
+    } catch (err) {
+      alert(err.message || '브레인스토밍 실패');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '🚀 전문 에이전트 실시간 토론 시작';
+    }
+  };
+}
 
 function openUploadCommonDocModal() {
   dialog(`

@@ -3,18 +3,45 @@
  * 공통 사이드바 네비게이션 및 헤더 레이아웃 모듈
  */
 
-const NAV_ITEMS = [
-  { id: 'dashboard', label: '총괄 대시보드', icon: '▥', path: '/dashboard', num: '' },
-  { id: 'planning', label: '사업 기획', icon: '01', path: '/planning', num: '01' },
-  { id: 'criteria', label: '평가 기준', icon: '02', path: '/criteria', num: '02' },
-  { id: 'applicants', label: '서류 접수', icon: '03', path: '/applicants', num: '03' },
-  { id: 'runs', label: 'AI 검토 분석', icon: '04', path: '/runs', num: '04' },
-  { id: 'selection', label: '선정 및 확정', icon: '05', path: '/selection', num: '05' },
-  { id: 'settlement', label: '사후 정산·종료', icon: '06', path: '/settlement', num: '06' },
-  { id: 'documents', label: '전체 문서 보관함', icon: '📁', path: '/documents', num: '' },
-  { id: 'search', label: '문서 시맨틱 검색', icon: '🔍', path: '/search', num: '' },
-  { id: 'settings', label: '시스템 설정·감사', icon: '⚙', path: '/settings', num: '' },
+const NAV_GROUPS = [
+  {
+    title: '총괄 현황',
+    items: [
+      { id: 'dashboard', label: '총괄 대시보드', icon: '▥', path: '/dashboard', num: '' },
+    ]
+  },
+  {
+    title: '1. 사업 준비 (Planning)',
+    items: [
+      { id: 'planning', label: '01 사업 기획', icon: '01', path: '/planning', num: '01' },
+      { id: 'criteria', label: '02 공고 및 평가기준', icon: '02', path: '/criteria', num: '02' },
+    ]
+  },
+  {
+    title: '2. 심사 운영 (Screening)',
+    items: [
+      { id: 'applicants', label: '03 서류 접수', icon: '03', path: '/applicants', num: '03' },
+      { id: 'runs', label: '04 NotebookLM 서류 대조', icon: '04', path: '/runs', num: '04' },
+      { id: 'selection', label: '05 최종 선정', icon: '05', path: '/selection', num: '05' },
+    ]
+  },
+  {
+    title: '3. 사후 관리 (Settlement)',
+    items: [
+      { id: 'settlement', label: '06 사후 정산·종료', icon: '06', path: '/settlement', num: '06' },
+    ]
+  },
+  {
+    title: '지능형 문서함 & 설정',
+    items: [
+      { id: 'search', label: '문서 대조 검색 (NotebookLM)', icon: '🔍', path: '/search', num: '' },
+      { id: 'documents', label: '전체 문서 보관함', icon: '📁', path: '/documents', num: '' },
+      { id: 'settings', label: '시스템 설정·감사', icon: '⚙', path: '/settings', num: '' },
+    ]
+  }
 ];
+
+const NAV_ITEMS = NAV_GROUPS.flatMap(g => g.items);
 
 /**
  * 레이아웃 초기화 (사이드바, 헤더 렌더링 및 사업 목록 바인딩)
@@ -64,22 +91,33 @@ function renderSidebar(activeId) {
     });
   }
 
-  // 네비게이션 아이템 HTML 생성
-  const navHtml = NAV_ITEMS.map(item => {
-    const isActive = item.id === activeId ? 'active' : '';
-    const badge = item.num ? `<span class="step-num">${item.num}</span>` : `<span style="opacity:0.7; font-size:13px; margin-right:4px;">${item.icon}</span>`;
-    const targetUrl = `${item.path}?p=${encodeURIComponent(state.p)}`;
+  // 그룹형 네비게이션 HTML 생성
+  const navHtml = NAV_GROUPS.map((group, gIdx) => {
+    const itemsHtml = group.items.map(item => {
+      const isActive = item.id === activeId ? 'active' : '';
+      const badge = item.num ? `<span class="step-num">${item.num}</span>` : `<span style="opacity:0.7; font-size:13px; margin-right:4px;">${item.icon}</span>`;
+      const targetUrl = `${item.path}?p=${encodeURIComponent(state.p)}`;
+      return `
+        <a href="${targetUrl}" class="${isActive}" data-page="${item.id}" style="
+          display: flex; align-items: center; gap: 8px; text-decoration: none;
+          color: ${item.id === activeId ? '#7ef5d4' : '#a8bfbd'};
+          background: ${item.id === activeId ? '#1e5359' : 'transparent'};
+          padding: 7px 11px; font-size: 13px; font-weight: ${item.id === activeId ? '700' : '500'};
+          border-radius: 6px; transition: all 0.15s; margin-bottom: 2px;
+        ">
+          ${badge}
+          <span>${esc(item.label)}</span>
+        </a>
+      `;
+    }).join('');
+
     return `
-      <a href="${targetUrl}" class="${isActive}" data-page="${item.id}" style="
-        display: flex; align-items: center; gap: 10px; text-decoration: none;
-        color: ${item.id === activeId ? '#7ef5d4' : '#a8bfbd'};
-        background: ${item.id === activeId ? '#1e5359' : 'transparent'};
-        padding: 10px 14px; font-size: 13.5px; font-weight: ${item.id === activeId ? '700' : '500'};
-        border-radius: 8px; transition: all 0.15s; margin-bottom: 2px;
-      ">
-        ${badge}
-        <span>${esc(item.label)}</span>
-      </a>
+      <div style="margin-bottom: 12px;">
+        <div style="font-size: 10px; font-weight: 700; color: #648791; text-transform: uppercase; letter-spacing: 0.05em; padding: 4px 8px 3px 8px; margin-bottom: 2px;">
+          ${esc(group.title)}
+        </div>
+        ${itemsHtml}
+      </div>
     `;
   }).join('');
 
