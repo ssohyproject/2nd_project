@@ -50,30 +50,58 @@ async function triggerNativeFinderDialog(inputEl, statusEl, onDone) {
 async function openWebFolderBrowser(targetInputEl, externalStatusEl) {
   let initialPath = targetInputEl.value.trim() || '';
 
-  // 기존 열려 있는 폴더 모달이 있다면 제거
-  const oldModal = document.getElementById('webFolderBrowserModal');
+  // 기존 열려 있는 오버레이나 폴더 모달이 있다면 제거
+  const oldModal = document.getElementById('webFolderBrowserModal') || document.getElementById('webFolderBrowserOverlay');
   if (oldModal) oldModal.remove();
 
-  const browserModal = document.createElement('dialog');
-  browserModal.id = 'webFolderBrowserModal';
-  browserModal.style.cssText = `
-    border: 1px solid #234954;
-    border-radius: 14px;
-    width: min(720px, 95vw);
-    max-height: 88vh;
-    padding: 22px;
-    background: #0d2229;
-    color: #e4f2f0;
-    box-shadow: 0 20px 60px rgba(0,0,0,0.6);
-    margin: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-    box-sizing: border-box;
-  `;
+  // 기존 열려 있는 #modal이 있는 경우, 브라우저 중첩 dialog 스택 버그를 방지하기 위해 #modal 내부 최상위 오버레이로 띄웁니다.
+  const parentModal = document.getElementById('modal');
+  const isInsideModal = parentModal && parentModal.open;
+
+  let browserModal;
+  if (isInsideModal) {
+    parentModal.style.position = 'relative';
+    browserModal = document.createElement('div');
+    browserModal.id = 'webFolderBrowserOverlay';
+    browserModal.style.cssText = `
+      position: absolute;
+      inset: 0;
+      z-index: 9999;
+      background: #0d2229;
+      color: #e4f2f0;
+      padding: 22px;
+      border-radius: inherit;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      box-sizing: border-box;
+      box-shadow: 0 0 50px rgba(0,0,0,0.85);
+      border: 1px solid #234954;
+    `;
+    parentModal.appendChild(browserModal);
+  } else {
+    browserModal = document.createElement('dialog');
+    browserModal.id = 'webFolderBrowserModal';
+    browserModal.style.cssText = `
+      border: 1px solid #234954;
+      border-radius: 14px;
+      width: min(720px, 95vw);
+      max-height: 88vh;
+      padding: 22px;
+      background: #0d2229;
+      color: #e4f2f0;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.6);
+      margin: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      box-sizing: border-box;
+    `;
+    document.body.appendChild(browserModal);
+    browserModal.showModal();
+  }
 
   browserModal.innerHTML = `
-    <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 12px;">
       <div>
         <h3 style="margin: 0; font-size: 17px; font-weight: 700; color: #7ef5d4; display: flex; align-items: center; gap: 8px;">
           <span>📁</span> 로컬 폴더 마우스로 선택
@@ -231,7 +259,9 @@ async function openWebFolderBrowser(targetInputEl, externalStatusEl) {
   }
 
   const closeDialog = () => {
-    browserModal.close();
+    if (browserModal.tagName === 'DIALOG' && typeof browserModal.close === 'function') {
+      try { browserModal.close(); } catch (_) {}
+    }
     browserModal.remove();
   };
 
@@ -261,7 +291,9 @@ async function openWebFolderBrowser(targetInputEl, externalStatusEl) {
 
   browserModal.querySelector('#closeWebBrowserBtn').onclick = closeDialog;
   browserModal.querySelector('#cancelWebBrowserBtn').onclick = closeDialog;
-  browserModal.addEventListener('cancel', () => browserModal.remove());
+  if (browserModal.tagName === 'DIALOG') {
+    browserModal.addEventListener('cancel', () => browserModal.remove());
+  }
 
   await loadDirectory(initialPath);
 }

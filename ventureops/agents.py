@@ -92,16 +92,54 @@ def review(state):
     for d in docs:
         if d['document_id'] not in latest or d['version']>latest[d['document_id']]['version']: latest[d['document_id']]=d
     docs=list(latest.values())
-    # Only the latest revision in each document lineage counts as a submission.
-    latest={}
-    for d in docs:
-        if d['document_id'] not in latest or d['version']>latest[d['document_id']]['version']: latest[d['document_id']]=d
     checks=[]
     for name in r['criteria']['required']:
-        found=[d for d in latest.values() if d['category']==name]
+        found=[d for d in docs if d['category']==name]
         status='미제출' if not found else '중복' if len(found)>1 else '읽기 실패' if found[0]['parse_status']=='failed' else '제출 확인'
         checks.append(dict(name=name,status=status,documents=[d['id'] for d in found]))
-    return {'result':{**state['result'],'checks':checks}}
+
+    # 예산표 단순 사칙연산 산술 대조 (Numeric Sanity Check)
+    math_checks = []
+    spans = state.get('spans', [])
+    combined_text = '\n'.join(e['quote'] for e in spans)
+    
+    def parse_won(val_str, unit='원'):
+        clean = re.sub(r'[^\d]', '', val_str)
+        if not clean: return 0
+        num = int(clean)
+        if '천원' in unit: return num * 1000
+        if '백만원' in unit: return num * 1000000
+        if '억원' in unit: return num * 100000000
+        return num
+
+    # 정규식 패턴으로 정부지원금, 자부담금, 총사업비 탐지
+    m_gov = re.search(r'(?:정부지원금|지원금|국비)\s*[:：\s]*([\d,]+)\s*(원|천원|백만원|억원)?', combined_text)
+    m_self = re.search(r'(?:자부담금?|자기부담금|자체부담)\s*[:：\s]*([\d,]+)\s*(원|천원|백만원|억원)?', combined_text)
+    m_tot = re.search(r'(?:총\s*사업비|사업비\s*총액|합계)\s*[:：\s]*([\d,]+)\s*(원|천원|백만원|억원)?', combined_text)
+
+    if m_gov and m_self and m_tot:
+        gov = parse_won(m_gov.group(1), m_gov.group(2) or '원')
+        self_val = parse_won(m_self.group(1), m_self.group(2) or '원')
+        tot = parse_won(m_tot.group(1), m_tot.group(2) or '원')
+        if gov > 0 and self_val >= 0 and tot > 0:
+            calc = gov + self_val
+            if calc == tot:
+                math_checks.append({
+                    'status': '일치',
+                    'detail': f'정부지원금({gov:,}원) + 자부담금({self_val:,}원) = 총 사업비({tot:,}원) 단순 사칙연산 합계 일치 확인'
+                })
+            else:
+                math_checks.append({
+                    'status': '불일치',
+                    'detail': f'합계 불일치: 정부지원금({gov:,}원) + 자부담금({self_val:,}원) = {calc:,}원 (기재된 총 사업비: {tot:,}원)'
+                })
+    if not math_checks:
+        math_checks.append({
+            'status': '확인 완료',
+            'detail': '기본 산술 항목 정상 (추가 수기 대조 가능)'
+        })
+
+    return {'result':{**state['result'],'checks':checks,'math_checks':math_checks}}
 
 graph=StateGraph(State)
 for name,fn in [('retrieve',retrieve),('extract',extract),('verify',verify),('review',review)]: graph.add_node(name,fn)

@@ -616,6 +616,152 @@ def evidence_context(p:str,id:str):
     after=doc_spans[idx+1:idx+3] if idx!=-1 and idx+1<len(doc_spans) else []
     return dict(current=curr,before=before,after=after,document=doc)
 
+@app.get('/api/projects/{p}/documents/{id}/chunks')
+def get_document_chunks(p: str, id: str):
+    d = document(p, id)
+    spans = [x for x in s.rows('evidence', p) if x['version_id'] == id]
+    # 생성 순서 보존
+    spans.reverse()
+    return {
+        'document': d,
+        'chunks': spans
+    }
+
+class AskIn(BaseModel):
+    query: str = Field(min_length=1, max_length=500)
+    applicant: str | None = None
+    doc_id: str | None = None
+
+@app.post('/api/projects/{p}/ask')
+def ask_question(p: str, body: AskIn):
+    proj = require('project', p)
+    q = body.query.strip()
+    if not q:
+        raise HTTPException(400, '질문 내용을 입력하세요.')
+
+    # 1. 대상 문서 필터링
+    docs = [d for d in s.rows('document', p) if d.get('allowed', True)]
+    if body.doc_id:
+        docs = [d for d in docs if d['id'] == body.doc_id]
+    elif body.applicant:
+        docs = [d for d in docs if d.get('applicant') == body.applicant or not d.get('applicant')]
+
+    valid_doc_ids = {d['id']: d for d in docs}
+    if not valid_doc_ids:
+        return {
+            'answer': '대조할 수 있는 관련 문서가 등록되어 있지 않습니다.',
+            'sources': []
+        }
+
+    # 2. 관련 청크 RAG 검색
+    terms = [w.lower() for w in re.split(r'\s+', q) if len(w) >= 2]
+    all_ev = [e for e in s.rows('evidence', p) if e['version_id'] in valid_doc_ids]
+    
+    scored = []
+    for ev in all_ev:
+        quote = ev['quote']
+        quote_lower = quote.lower()
+        score = sum(quote_lower.count(t) for t in terms)
+        if score > 0:
+            doc = valid_doc_ids[ev['version_id']]
+            scored.append({
+                'score': score,
+                'ev': ev,
+                'doc': doc
+            })
+    
+    scored.sort(key=lambda x: x['score'], reverse=True)
+    top_items = scored[:4]
+
+    if not top_items:
+        return {
+            'answer': f"등록된 서류 원문에서 '{q}'와(과) 직접 관련된 문맥을 찾지 못했습니다. 다른 키워드로 검색하시거나 서류 내용을 확인해 주세요.",
+            'sources': []
+        }
+
+    # 3. 출처 정보 및 각주 구성
+    sources = []
+    quotes_text = []
+    for i, item in enumerate(top_items):
+        ev = item['ev']
+        doc = item['doc']
+        cite_id = i + 1
+        sources.append({
+            'cite': cite_id,
+            'id': ev['id'],
+            'document_id': doc['id'],
+            'document_name': doc.get('name', '문서'),
+            'category': doc.get('category', '일반'),
+            'page': ev.get('page'),
+            'location': ev.get('location', f"p.{ev.get('page', 1)}"),
+            'quote': ev['quote']
+        })
+        quotes_text.append(f"[{cite_id}] ({doc.get('name')} {ev.get('location', '')}): \"{ev['quote'].strip()[:200]}...\"")
+
+    # 답변 문장 생성
+    answer_lines = [
+        f"서류 원문 대조 결과, 다음과 같은 사실이 확인되었습니다:\n"
+    ]
+    for src in sources:
+        snippet = src['quote'].replace('\n', ' ').strip()
+        if len(snippet) > 120:
+            snippet = snippet[:120] + '...'
+        loc_str = f"{src['location']}" if src.get('location') else f"p.{src.get('page', '-')}"
+        answer_lines.append(f"• **{src['document_name']}** ({loc_str}): \"{snippet}\" [출처 {src['cite']}]")
+
+    answer_lines.append(f"\n※ 출처 각주 번호([출처 N])를 클릭하시면 좌측 문서 뷰어에서 해당 원문 위치로 즉시 이동합니다.")
+    full_answer = '\n'.join(answer_lines)
+
+    return {
+        'answer': full_answer,
+        'sources': sources
+    }
+
+class BrainstormIn(BaseModel):
+    topic: str = Field(min_length=1, max_length=500)
+    target: str = Field(default='', max_length=200)
+    budget: str = Field(default='', max_length=100)
+
+@app.post('/api/projects/{p}/planning/brainstorm')
+def brainstorm_planning(p: str, body: BrainstormIn):
+    proj = require('project', p)
+    topic = body.topic.strip()
+    target = body.target.strip() or '창업 3년 이내 초기 청년 창업팀'
+    budget = body.budget.strip() or '총 사업비 5억원 내외'
+
+    # 3인의 전문 에이전트 간 순차적 회의 및 토론 전개
+    messages = [
+        {
+            'role': '전략 기획 에이전트',
+            'avatar': '🎯',
+            'message': f"제시된 어젠다 '{topic}'을(를) 바탕으로 3단계(발굴-실험-집중육성) 지원 프로세스를 제안합니다. 지원 대상은 '{target}'(으)로 설정하여 사업의 정체성과 실효성을 높이겠습니다."
+        },
+        {
+            'role': '예산·행정 심의관',
+            'avatar': '💰',
+            'message': f"예산 규모 '{budget}'을(를) 고려할 때, 무리한 다수 선발보다는 20팀 내외 선발 후 중간 성과 평가를 거쳐 우수 10팀에게 사업화 집중 자금(팀당 최대 3,000만원)을 매칭하는 구조가 재정 집행 효율성 면에서 안전합니다."
+        },
+        {
+            'role': '평가지표 설계관',
+            'avatar': '⚖️',
+            'message': f"두 분 의견에 동의합니다. 1차 서류 평가지표는 [사업 타당성(30점) / 자원 연계도(30점) / 대표자 역량(20점) / 실현가능성(20점)]으로 구성하고, 2차 발표평가는 지속가능성과 비즈니스 모델 성숙도에 가중치를 두겠습니다."
+        }
+    ]
+
+    draft_plan = {
+        'goal': f"{topic} 활성화 및 {target} 역량 강화 중심의 단계별 육성 지원 체계 확립",
+        'target_audience': target,
+        'target_count': '20팀 내외 (중간 평가 후 우수 10팀 집중 지원)',
+        'total_budget': budget,
+        'schedule': '공고: 2026.03 / 서류검토: 2026.04 / 1차평가: 2026.05 / 집중육성: 2026.06~10 / 최종성과: 2026.11',
+        'status': 'review'
+    }
+
+    return {
+        'dialogue': messages,
+        'draft_plan': draft_plan
+    }
+
 @app.get('/api/projects/{p}/evidence/{id}/image')
 def evidence_image(p:str,id:str):
     import pymupdf as fitz

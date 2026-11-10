@@ -562,7 +562,7 @@ dialog {
 dialog::backdrop { background: rgba(17, 45, 54, 0.45); backdrop-filter: blur(2px); }
 dialog h2 { margin-bottom: 18px; }
 
-#webFolderBrowserModal {
+#webFolderBrowserModal, #webFolderBrowserOverlay {
   border: 1px solid #234954 !important;
   border-radius: 14px !important;
   width: min(720px, 95vw) !important;
@@ -571,6 +571,7 @@ dialog h2 { margin-bottom: 18px; }
   background: #0d2229 !important;
   color: #e4f2f0 !important;
   box-shadow: 0 25px 70px rgba(0,0,0,0.65) !important;
+  z-index: 99999 !important;
 }
 #webFolderBrowserModal::backdrop {
   background: rgba(0, 0, 0, 0.65) !important;
@@ -619,11 +620,136 @@ footer {
 }
 footer span:last-child { margin-left: auto; }
 
+/* NotebookLM 3-Pane Workspace Styles */
+.notebook-workspace {
+  display: grid;
+  grid-template-columns: 320px 1fr 340px;
+  gap: 16px;
+  align-items: start;
+  margin-top: 14px;
+}
+.notebook-pane {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+  height: calc(100vh - 200px);
+  min-height: 600px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.02);
+}
+.notebook-pane-head {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 12px;
+}
+.notebook-pane-body {
+  flex: 1;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.doc-tab-btn {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: #f8fafc;
+  font-size: 12px;
+  margin-bottom: 6px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.doc-tab-btn:hover { background: #f1f5f9; border-color: #cbd5e1; }
+.doc-tab-btn.active {
+  background: #f0fdf4;
+  border-color: var(--teal);
+  font-weight: 600;
+  color: var(--teal);
+}
+.doc-viewer-text {
+  font-size: 13px;
+  line-height: 1.7;
+  color: #334155;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: #fafafa;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  padding: 14px;
+}
+.cite-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background: #e0f2fe;
+  color: #0369a1;
+  border: 1px solid #bae6fd;
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  vertical-align: middle;
+  transition: all 0.15s;
+}
+.cite-badge:hover {
+  background: #0284c7;
+  color: #ffffff;
+  border-color: #0284c7;
+}
+.highlight-chunk {
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  border-radius: 6px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  transition: all 0.2s ease;
+}
+.highlight-chunk.active-chunk {
+  border-color: #eab308;
+  background: #fef9c3;
+  box-shadow: 0 0 0 2px rgba(234, 179, 8, 0.25);
+  animation: highlightPulse 1.5s ease-out;
+}
+@keyframes highlightPulse {
+  0% { transform: scale(1.01); background: #fef08a; }
+  100% { transform: scale(1); background: #fef9c3; }
+}
+
+/* Chat bubble */
+.chat-msg {
+  margin-bottom: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.chat-msg.agent {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.chat-msg.user {
+  background: #0d9488;
+  color: #ffffff;
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-left: 24px;
+}
+
 /* Responsive */
+@media (max-width: 1200px) {
+  .notebook-workspace { grid-template-columns: 280px 1fr; }
+  .notebook-pane:nth-child(3) { grid-column: 1 / -1; height: 350px; }
+}
 @media (max-width: 1024px) {
   .workflow-stepper { grid-template-columns: 1fr 1fr; }
-  .split-view { grid-template-columns: 1fr; }
-  .split-right { position: static; max-height: none; }
+  .notebook-workspace { grid-template-columns: 1fr; }
+  .notebook-pane { height: auto; min-height: 400px; }
   .grid { grid-template-columns: 1fr; }
   .stats { grid-template-columns: 1fr 1fr; }
 }
