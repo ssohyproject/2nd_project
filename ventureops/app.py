@@ -1,7 +1,7 @@
-import hashlib, io, json, os, secrets, threading
+import hashlib, io, json, os, re, secrets, threading
 from contextlib import asynccontextmanager
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse, quote
 import httpx
 from fastapi import FastAPI, HTTPException, Request, UploadFile, File, Form, BackgroundTasks
 from fastapi.responses import FileResponse, Response, JSONResponse
@@ -9,7 +9,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from . import storage as s
 from .parsers import parse
-from .agents import execute, run_planning_chamber, run_settlement_chamber
+from .agents import (
+    execute, run_planning_chamber, run_settlement_chamber, run_convergence_chamber,
+    run_service_design_toolkit, get_default_personas, generate_personas_for_target, chat_with_synthetic_user
+)
 
 def get_or_create_token():
     token_file = s.ROOT / 'auth_token.key'
@@ -45,7 +48,7 @@ async def local_guard(request: Request, call_next):
     response=await call_next(request)
     response.headers['X-Content-Type-Options']='nosniff'
     response.headers['Cache-Control']='no-store'
-    response.headers['Content-Security-Policy']="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'"
+    response.headers['Content-Security-Policy']="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'"
     return response
 
 def serve_html(page_name: str):
@@ -61,13 +64,17 @@ def serve_html(page_name: str):
     return response
 
 @app.get('/')
+@app.get('/chamber')
+def page_chamber():
+    return serve_html('chamber')
+
 @app.get('/dashboard')
 def page_dashboard():
     return serve_html('dashboard')
 
 @app.get('/planning')
 def page_planning():
-    return serve_html('planning')
+    return serve_html('chamber')
 
 @app.get('/criteria')
 def page_criteria():
@@ -280,15 +287,24 @@ class PlanningIn(BaseModel):
     schedule: str=Field(default='',max_length=2000)
     status: str=Field(default='draft',max_length=20)
     actor: str=Field(default='사업관리자',max_length=60)
+    reference_doc_ids: list[str]=Field(default_factory=list)
+
 @app.get('/api/projects/{p}/planning')
 def get_planning(p:str):
     proj=require('project',p)
     return proj.get('planning',{})
+
 @app.post('/api/projects/{p}/planning')
 def save_planning(p:str,body:PlanningIn):
     proj=require('project',p)
-    proj['planning']=body.model_dump()|{'updated_at':s.now()}
-    s.save('project',proj)
+    cur_pl = proj.get('planning', {})
+    dumped = {k: v for k, v in body.model_dump().items() if v or k in ('goal', 'target_audience', 'target_count', 'total_budget', 'schedule', 'status', 'actor')}
+    if body.reference_doc_ids:
+        dumped['reference_doc_ids'] = body.reference_doc_ids
+    # 기존 대화록(brainstorm_dialogue), 기획초안(draft_plan), 인터뷰로그 등이 날아가지 않도록 안전하게 머지
+    updated_pl = {**cur_pl, **dumped, 'updated_at': s.now()}
+    proj['planning'] = updated_pl
+    s.save('project', proj)
     s.audit(p,'사업기획 '+('승인 확정' if body.status=='approved' else '저장'),p,body.actor)
     return proj['planning']
 
@@ -321,6 +337,7 @@ def export_planning(p:str):
     out=io.BytesIO(); doc.save(out); s.audit(p,'사업계획서 DOCX 출력',p)
     return Response(out.getvalue(),media_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document',headers={'Content-Disposition':f'attachment; filename="plan_{p[:8]}.docx"'})
 
+@app.get('/api/projects/{p}')
 @app.get('/api/projects/{p}/overview')
 def overview(p:str):
     proj=require('project',p)
@@ -399,8 +416,17 @@ async def upload(p:str,file:UploadFile=File(...),category:str=Form('신청서'),
     s.audit(p,'문서 버전 등록',id); return d
 
 @app.get('/api/projects/{p}/documents/{id}/original')
+@app.get('/api/projects/{p}/documents/{id}/raw')
 def original(p:str,id:str):
-    d=document(p,id); return FileResponse(s.ROOT/'files'/id,filename=d['name'],media_type='application/octet-stream')
+    d=document(p,id)
+    file_path = s.ROOT/'files'/id
+    if not file_path.exists():
+        raise HTTPException(404, '원본 파일이 서버에 존재하지 않습니다.')
+    safe_name = quote(d['name'])
+    headers = {
+        'Content-Disposition': f"attachment; filename*=UTF-8''{safe_name}"
+    }
+    return FileResponse(file_path, filename=d['name'], media_type='application/octet-stream', headers=headers)
 
 class AccessIn(BaseModel): allowed:bool
 @app.post('/api/projects/{p}/documents/{id}/access')
@@ -690,12 +716,35 @@ def evidence_context(p:str,id:str):
 def get_document_chunks(p: str, id: str):
     d = document(p, id)
     spans = [x for x in s.rows('evidence', p) if x['version_id'] == id]
-    # 생성 순서 보존
-    spans.reverse()
+    # 원문 등장 순서(seq 또는 생성 순서)에 맞춰 정배열
+    spans.sort(key=lambda x: (x.get('seq', 0), x.get('page', 0), x.get('line', 0), x.get('created_at', '')))
     return {
         'document': d,
         'chunks': spans
     }
+
+def extract_korean_keywords(query: str) -> list[str]:
+    """한국어 자연어 질문에서 조사/어미를 정제하여 RAG 매칭용 핵심 키워드를 추출"""
+    clean_q = re.sub(r'[?!\.,;:~`"\'\(\)\[\]\{\}]', ' ', query)
+    tokens = [w.strip() for w in clean_q.split() if len(w.strip()) >= 2]
+    
+    josa_suffixes = [
+        '알려주세요', '알려줘', '인가요', '인가', '입니까', '입니다', '이야', '는지',
+        '에대해', '에대한', '에서', '으로', '부터', '까지',
+        '이란', '이고', '이며', '에게', '한테',
+        '은', '는', '이', '가', '을', '를', '에', '의', '로', '와', '과', '도', '만'
+    ]
+    keywords = set()
+    for tok in tokens:
+        keywords.add(tok.lower())
+        t = tok
+        for josa in josa_suffixes:
+            if t.endswith(josa) and len(t) > len(josa) + 1:
+                stem = t[:-len(josa)]
+                if len(stem) >= 2:
+                    keywords.add(stem.lower())
+                break
+    return list(keywords)
 
 class AskIn(BaseModel):
     query: str = Field(min_length=1, max_length=500)
@@ -723,15 +772,18 @@ def ask_question(p: str, body: AskIn):
             'sources': []
         }
 
-    # 2. 관련 청크 RAG 검색
-    terms = [w.lower() for w in re.split(r'\s+', q) if len(w) >= 2]
+    # 2. 관련 청크 RAG 검색 (한국어 조사 정제 + 부분 매칭 스코어링)
+    terms = extract_korean_keywords(q)
     all_ev = [e for e in s.rows('evidence', p) if e['version_id'] in valid_doc_ids]
     
     scored = []
     for ev in all_ev:
         quote = ev['quote']
         quote_lower = quote.lower()
-        score = sum(quote_lower.count(t) for t in terms)
+        score = 0
+        for t in terms:
+            if t in quote_lower:
+                score += quote_lower.count(t) * 3 + 2
         if score > 0:
             doc = valid_doc_ids[ev['version_id']]
             scored.append({
@@ -743,13 +795,24 @@ def ask_question(p: str, body: AskIn):
     scored.sort(key=lambda x: x['score'], reverse=True)
     top_items = scored[:4]
 
+    # 키워드 매칭이 전혀 없는 경우에도 등록된 대표 서류를 인용하여 안내
+    if not top_items and all_ev:
+        for ev in all_ev[:2]:
+            doc = valid_doc_ids[ev['version_id']]
+            top_items.append({
+                'score': 1,
+                'ev': ev,
+                'doc': doc,
+                'is_fallback': True
+            })
+
     if not top_items:
         return {
-            'answer': f"등록된 서류 원문에서 '{q}'와(과) 직접 관련된 문맥을 찾지 못했습니다. 다른 키워드로 검색하시거나 서류 내용을 확인해 주세요.",
+            'answer': f"등록된 서류 원문에서 '{q}'와(과) 관련된 구절을 찾지 못했습니다. 상단 검색창에서 다른 키워드로 검색해 보세요.",
             'sources': []
         }
 
-    # 3. 출처 정보 및 각주 구성
+    # 3. 출처 정보 및 각주 구성 (프론트엔드 호환 id, evidence_id, doc_name 모두 포함)
     sources = []
     quotes_text = []
     for i, item in enumerate(top_items):
@@ -759,7 +822,10 @@ def ask_question(p: str, body: AskIn):
         sources.append({
             'cite': cite_id,
             'id': ev['id'],
+            'evidence_id': ev['id'],
+            'version_id': doc['id'],
             'document_id': doc['id'],
+            'doc_name': doc.get('name', '문서'),
             'document_name': doc.get('name', '문서'),
             'category': doc.get('category', '일반'),
             'page': ev.get('page'),
@@ -775,8 +841,8 @@ def ask_question(p: str, body: AskIn):
         try:
             from langchain_ollama import ChatOllama
             m_name = h['models'][0]
-            model = ChatOllama(model=m_name, base_url='http://127.0.0.1:11434', temperature=0.1, client_kwargs={'timeout': 20, 'trust_env': False})
-            prompt_context = "\n".join([f"[{src['cite']}] (문서: {src['document_name']}, 위치: {src['location']}): {src['quote'][:800]}" for src in sources])
+            model = ChatOllama(model=m_name, base_url='http://127.0.0.1:11434', temperature=0.1, client_kwargs={'timeout': 120, 'trust_env': False})
+            prompt_context = "\n".join([f"[{src['cite']}] (문서: {src['doc_name']}, 위치: {src['location']}): {src['quote'][:800]}" for src in sources])
             res = model.invoke([
                 ('system', '당신은 기업 사내 사업관리 지원용 엄격한 AI 실무 서기다. 오직 제공된 [출처] 원문 내용에만 근거하여 질문에 명확하고 신뢰성 있게 답변하라. 원문에 없는 내용은 절대 추측하지 말고 모른다고 하라. 답변 시 인용한 출처 번호를 반드시 [출처 1], [출처 2] 형태로 문장 끝에 명시하라.'),
                 ('human', f"질문: {q}\n\n참고 원문:\n{prompt_context}")
@@ -787,15 +853,15 @@ def ask_question(p: str, body: AskIn):
             pass
 
     if not full_answer:
-        answer_lines = [
-            f"서류 원문 대조 결과, 다음과 같은 사실이 확인되었습니다:\n"
-        ]
+        is_fallback = top_items[0].get('is_fallback', False)
+        prefix = f"질문하신 '{q}'에 대한 직접적인 키워드 매칭 구절이 제한적이나, 현재 등록된 사업 서류 원문을 바탕으로 아래 사실을 확인했습니다:\n" if is_fallback else "서류 원문 대조 결과, 다음과 같은 사실이 확인되었습니다:\n"
+        answer_lines = [prefix]
         for src in sources:
             snippet = src['quote'].replace('\n', ' ').strip()
             if len(snippet) > 140:
                 snippet = snippet[:140] + '...'
             loc_str = f"{src['location']}" if src.get('location') else f"p.{src.get('page', '-')}"
-            answer_lines.append(f"• **{src['document_name']}** ({loc_str}): \"{snippet}\" [출처 {src['cite']}]")
+            answer_lines.append(f"• **{src['doc_name']}** ({loc_str}): \"{snippet}\" [출처 {src['cite']}]")
 
         answer_lines.append(f"\n※ 출처 각주 번호([출처 N])를 클릭하시면 좌측 문서 뷰어에서 해당 원문 위치로 즉시 이동합니다.")
         full_answer = '\n'.join(answer_lines)
@@ -806,22 +872,261 @@ def ask_question(p: str, body: AskIn):
     }
 
 class BrainstormIn(BaseModel):
-    topic: str = Field(min_length=1, max_length=500)
-    target: str = Field(default='', max_length=200)
-    budget: str = Field(default='', max_length=100)
+    topic: str = Field(default='', max_length=2000)
+    target: str = Field(default='', max_length=1000)
+    budget: str = Field(default='', max_length=500)
+    custom_personas: list[dict] = Field(default_factory=list)
+    rounds: int = Field(default=3, ge=1, le=10)
+    existing_messages: list[dict] = Field(default_factory=list)
+    interjection: str = Field(default='', max_length=3000)
+    early_stop: bool = Field(default=False)
+    extension_rounds: int = Field(default=1, ge=1, le=5)
+    model: str = Field(default='')
+    reference_doc_ids: list[str] = Field(default_factory=list)
+
+class PersonaListIn(BaseModel):
+    personas: list[dict] = Field(default_factory=list)
+
+@app.get('/api/projects/{p}/planning/personas')
+def get_personas(p: str):
+    proj = require('project', p)
+    pl = proj.get('planning', {})
+    saved = pl.get('custom_personas')
+    if not saved or len(saved) == 0:
+        return {'ok': True, 'personas': get_default_personas(), 'is_default': True}
+    return {'ok': True, 'personas': saved, 'is_default': False}
+
+@app.post('/api/projects/{p}/planning/personas')
+def save_personas(p: str, body: PersonaListIn):
+    proj = require('project', p)
+    pl = proj.get('planning', {})
+    pl['custom_personas'] = body.personas
+    proj['planning'] = pl
+    s.save('project', proj)
+    return {'ok': True, 'personas': body.personas}
+
+class PersonaGenerateIn(BaseModel):
+    topic: str = Field(default='')
+    target: str = Field(default='')
+    budget: str = Field(default='')
+    model: str = Field(default='')
+    dialogue: list[dict] = Field(default_factory=list)
+    draft_plan: dict = Field(default_factory=dict)
+
+@app.post('/api/projects/{p}/planning/personas/generate')
+def generate_personas_api(p: str, body: PersonaGenerateIn):
+    proj = require('project', p)
+    pl = proj.get('planning', {})
+    topic = body.topic.strip() or pl.get('goal') or proj['name']
+    target = body.target.strip() or pl.get('target_audience') or '초기 창업팀'
+    budget = body.budget.strip() or pl.get('total_budget') or '5억원'
+    dialogue = body.dialogue if body.dialogue else pl.get('brainstorm_dialogue', [])
+    draft_plan = body.draft_plan if body.draft_plan else pl.get('draft_plan', {})
+    h = health()
+    model_name = (body.model or '').strip() or (h['models'][0] if h.get('ollama') and h.get('models') else '')
+    personas = generate_personas_for_target(
+        topic, target, budget,
+        dialogue=dialogue,
+        draft_plan=draft_plan,
+        model_name=model_name
+    )
+    pl['custom_personas'] = personas
+    proj['planning'] = pl
+    s.save('project', proj)
+    return {'ok': True, 'personas': personas, 'topic': topic, 'target': target, 'draft_plan': draft_plan}
+
+class InterviewChatIn(BaseModel):
+    persona: dict = Field(default_factory=dict)
+    question: str = Field(default='')
+    history: list[dict] = Field(default_factory=list)
+    topic: str = Field(default='')
+    target: str = Field(default='')
+    model: str = Field(default='')
+
+@app.post('/api/projects/{p}/planning/interview/chat')
+def interview_chat_api(p: str, body: InterviewChatIn):
+    proj = require('project', p)
+    pl = proj.get('planning', {})
+    topic = body.topic.strip() or pl.get('goal') or proj['name']
+    target = body.target.strip() or pl.get('target_audience') or '초기 창업팀'
+    h = health()
+    model_name = (body.model or '').strip() or (h['models'][0] if h.get('ollama') and h.get('models') else '')
+
+    res = chat_with_synthetic_user(
+        persona=body.persona,
+        question=body.question,
+        history=body.history,
+        topic=topic,
+        target=target,
+        model_name=model_name
+    )
+    # 1:1 심층인터뷰 기록 보존
+    interview_logs = pl.get('interview_logs', [])
+    p_id = body.persona.get('id', 'su_1')
+    interview_logs.append({
+        'persona_id': p_id,
+        'persona_name': body.persona.get('name', '가상 지원자'),
+        'persona_code': body.persona.get('code', 'U1'),
+        'question': body.question,
+        'answer': res.get('answer', ''),
+        'sentiment': res.get('sentiment', ''),
+        'barrier_score': res.get('barrier_score', 3.0),
+        'timestamp': s.now()
+    })
+    pl['interview_logs'] = interview_logs
+    proj['planning'] = pl
+    s.save('project', proj)
+
+    return {'ok': True, 'result': res, 'interview_logs': interview_logs}
+
+@app.get('/api/projects/{p}/planning/interview/logs')
+def get_interview_logs_api(p: str):
+    proj = require('project', p)
+    return {'ok': True, 'interview_logs': proj.get('planning', {}).get('interview_logs', [])}
+
+class ConvergenceIn(BaseModel):
+    planning: dict = Field(default_factory=dict)
+    service_design: dict = Field(default_factory=dict)
+    model: str = Field(default='')
 
 @app.post('/api/projects/{p}/planning/brainstorm')
 def brainstorm_planning(p: str, body: BrainstormIn):
     proj = require('project', p)
-    topic = body.topic.strip()
+    topic = body.topic.strip() or proj.get('name', '사업 기획 안건')
     target = body.target.strip() or '창업 3년 이내 초기 청년 창업팀'
     budget = body.budget.strip() or '총 사업비 5억원 내외'
 
     h = health()
-    model_name = h['models'][0] if h.get('ollama') and h.get('models') else ''
+    model_name = (body.model or '').strip() or (h['models'][0] if h.get('ollama') and h.get('models') else '')
 
-    # LangGraph 기반 3인 전문 에이전트(전략관 ↔ 예산심의관 ↔ 평가설계관) 다회차 상호 토론 실행
-    return run_planning_chamber(topic, target, budget, model_name)
+    # 회의실 참고 문서 수집 및 컨텍스트 바인딩
+    ref_doc_ids = body.reference_doc_ids or []
+    ref_docs = []
+    ref_context_snippets = []
+    if ref_doc_ids:
+        all_project_docs = {d['id']: d for d in s.rows('document', p)}
+        all_evidences = s.rows('evidence', p)
+        for doc_id in ref_doc_ids:
+            if doc_id in all_project_docs:
+                d = all_project_docs[doc_id]
+                ref_docs.append(d)
+                evs = [e for e in all_evidences if e.get('version_id') == doc_id]
+                snippets = [e.get('quote', '').strip() for e in evs[:8] if e.get('quote')]
+                joined = ' // '.join(snippets)
+                if joined:
+                    ref_context_snippets.append(f"[{d.get('category','참고문서')} | {d['name']}]: {joined[:800]}")
+    
+    reference_context = "\n".join(ref_context_snippets)
+
+    # LangGraph 기반 3인 전문 에이전트(전략관 ↔ 예산심의관 ↔ 평가설계관) 다회차 상호 토론 실행 (N-라운드, 유연한 연장/단축, 담당자 개입 지원, 참고문서 검토)
+    res = run_planning_chamber(
+        topic=topic,
+        target=target,
+        budget=budget,
+        model_name=model_name,
+        target_rounds=body.rounds,
+        existing_messages=body.existing_messages,
+        interjection=body.interjection,
+        early_stop=body.early_stop,
+        extension_rounds=body.extension_rounds,
+        reference_docs=ref_docs,
+        reference_context=reference_context
+    )
+
+    # 토론 회의록, 기획안 초안, 참고 문서 ID를 프로젝트 기획 필드에 영구 보존
+    pl = proj.get('planning', {})
+    if res.get('draft_plan'):
+        dp = res['draft_plan']
+        pl.update({
+            'goal': dp.get('goal') or pl.get('goal', topic),
+            'target_audience': dp.get('target_audience') or pl.get('target_audience', target),
+            'target_count': dp.get('target_count') or pl.get('target_count', '20팀'),
+            'total_budget': dp.get('total_budget') or pl.get('total_budget', budget),
+            'schedule': dp.get('schedule') or pl.get('schedule', '1~12월'),
+            'status': dp.get('status') or pl.get('status', 'draft')
+        })
+        pl['draft_plan'] = dp
+    
+    pl['brainstorm_dialogue'] = res.get('dialogue', [])
+    pl['reference_doc_ids'] = ref_doc_ids
+
+    # 1단계 심의 토론 내용 및 확정 기획안을 바탕으로 2단계 타깃 페르소나 4인 자동 연계 동기화
+    try:
+        h = health()
+        m_name = (body.model or '').strip() or (h['models'][0] if h.get('ollama') and h.get('models') else '')
+        synced_personas = generate_personas_for_target(
+            topic=topic,
+            target=target,
+            budget=budget,
+            dialogue=res.get('dialogue', []),
+            draft_plan=res.get('draft_plan', {}),
+            model_name=m_name
+        )
+        pl['custom_personas'] = synced_personas
+        res['custom_personas'] = synced_personas
+    except Exception:
+        pass
+
+    proj['planning'] = pl
+    s.save('project', proj)
+
+    return res
+
+@app.post('/api/projects/{p}/planning/brainstorm/reset')
+def reset_brainstorm(p: str):
+    proj = require('project', p)
+    pl = proj.get('planning', {})
+    pl['brainstorm_dialogue'] = []
+    pl['draft_plan'] = None
+    proj['planning'] = pl
+    s.save('project', proj)
+    return {'ok': True}
+
+@app.post('/api/projects/{p}/planning/service-design')
+def service_design_planning(p: str, body: BrainstormIn):
+    proj = require('project', p)
+    topic = body.topic.strip() or proj['name']
+    target = body.target.strip() or '창업 3년 이내 초기 청년 창업팀'
+    budget = body.budget.strip() or '총 사업비 5억원 내외'
+
+    personas = body.custom_personas if len(body.custom_personas) > 0 else proj.get('planning', {}).get('custom_personas')
+    # 서비스디자인 방법론 (어피니티 다이어그램, 3대 페르소나, 고객 여정 맵, 합성사용자 사전 FGI) 실행
+    res = run_service_design_toolkit(topic, target, budget, custom_personas=personas)
+    
+    # 2단계 FGI 및 어피니티 분석 결과를 프로젝트 기획 필드에 자동 보존 (거시·미시 수렴 연계용)
+    pl = proj.get('planning', {})
+    pl['service_design'] = res
+    proj['planning'] = pl
+    s.save('project', proj)
+    return res
+
+@app.post('/api/projects/{p}/convergence')
+def analyze_convergence(p: str, body: ConvergenceIn | None = None):
+    proj = require('project', p)
+    runs = s.rows('run', p)
+    docs = s.rows('document', p)
+
+    h = health()
+    req_model = (body.model if body and body.model else '') or (h['models'][0] if h.get('ollama') and h.get('models') else '')
+
+    planning = (body.planning if body and body.planning else {}) or proj.get('planning', {})
+    service_design = (body.service_design if body and body.service_design else {}) or proj.get('planning', {}).get('service_design') or proj.get('service_design', {})
+
+    # LangGraph 기반 3인 전문 에이전트(거시 전략관 🎯 ↔ 미시 현장관 🔍 ↔ 전략 수렴관 ⚖️)
+    # 1단계 기획 자료 + 2단계 FGI 및 어피니티 + 지정 폴더 내 공고/증빙 + 실제 KPI를 결합한 전략 수렴 회의 실행
+    res = run_convergence_chamber(
+        project=proj,
+        runs=runs,
+        docs=docs,
+        planning=planning,
+        service_design=service_design,
+        model_name=req_model
+    )
+
+    # 수렴 의결서 및 매트릭스를 프로젝트에 보존하여 사후 결과보고로 계승
+    proj['convergence'] = res
+    s.save('project', proj)
+    return res
 
 @app.post('/api/projects/{p}/settlement/analyze')
 def analyze_settlement(p: str):
@@ -911,8 +1216,15 @@ def export(p:str,id:str,mask:bool=False):
 def health():
     models=[]; online=False
     try:
-        with httpx.Client(trust_env=False,timeout=2) as c:
+        with httpx.Client(trust_env=False,timeout=4) as c:
             data=c.get('http://127.0.0.1:11434/api/tags').json(); online=True
             models=[m['name'] for m in data.get('models',[]) if 'cloud' not in m['name'].lower() and not m.get('remote_host') and not m.get('remote_model')]
     except Exception: pass
     return dict(ollama=online,models=models,storage='SQLite · 로컬 원본 저장',mode='단일 OS 사용자',version='0.1.0')
+
+if __name__ == '__main__':
+    import uvicorn
+    port = int(os.environ.get('PORT', 8000))
+    print(f"\n🚀 VentureOps 서버 시작: http://127.0.0.1:{port}\n")
+    uvicorn.run('ventureops.app:app', host='127.0.0.1', port=port, reload=True)
+

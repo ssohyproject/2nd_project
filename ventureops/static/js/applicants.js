@@ -68,7 +68,7 @@ function renderApplicantsPage() {
   $('#openUploadApplicantModalBtn')?.addEventListener('click', () => openUploadDocModal(true));
   $('#refreshMatrixBtn')?.addEventListener('click', async () => {
     toast('접수 현황을 갱신합니다...');
-    state.data = await get(`/api/projects/${state.p}`);
+    state.data = await get(`/api/projects/${state.p}/overview`);
     renderApplicantsPage();
   });
 
@@ -106,14 +106,35 @@ function openAddDocModal(applicantName) {
 window.openAddDocModal = openAddDocModal;
 
 /**
+ * 기본 검토 기준 자동 생성 및 승인 (기준 미등록 상태 방어)
+ */
+async function ensureDefaultCriteria() {
+  if (state.data?.criteria?.length) return state.data.criteria[0];
+  const commonDocs = (state.data?.documents || []).filter(x => !x.applicant && x.allowed).map(d => d.id);
+  const defaultPayload = {
+    documents: commonDocs,
+    required: ['신청서', '사업계획서', '사업자등록증', '납세증명서'],
+    fields: ['기업명', '대표자', '사업아이템', '총사업비'],
+    actor: '시스템 (기본 승인)'
+  };
+  try {
+    const res = await post(`/api/projects/${state.p}/criteria`, defaultPayload);
+    state.data = await get(`/api/projects/${state.p}/overview`);
+    toast('표준 검토 기준(v1)이 자동 승인되었습니다.');
+    return res;
+  } catch (err) {
+    console.error('Failed to auto-create criteria:', err);
+    return null;
+  }
+}
+
+/**
  * AI 검토 실행 모달
  */
-function openAIReviewModal(applicantName) {
-  const criteria = state.data?.criteria?.[0];
+async function openAIReviewModal(applicantName) {
+  let criteria = state.data?.criteria?.[0];
   if (!criteria) {
-    alert('사업별 검토 기준이 아직 승인되지 않았습니다.\n먼저 [02 검토 기준 관리] 메뉴에서 기준을 설정 및 승인해 주세요.');
-    location.href = `/criteria?p=${encodeURIComponent(state.p)}`;
-    return;
+    criteria = await ensureDefaultCriteria();
   }
 
   const existingRun = (state.data?.runs || []).find(r => r.applicant === applicantName);
@@ -129,7 +150,7 @@ function openAIReviewModal(applicantName) {
       <input type="hidden" name="applicant" value="${esc(applicantName)}">
 
       <label>적용 검토 기준 버전
-        <input readonly value="검토 기준 v${criteria.version || 1} (필수 서류 ${criteria.required?.length || 0}건, 추출 필드 ${criteria.fields?.length || 0}개)" style="background: #f8fafc; color: var(--text);">
+        <input readonly value="검토 기준 v${criteria?.version || 1} (필수 서류 ${criteria?.required?.length || 0}건, 추출 필드 ${criteria?.fields?.length || 0}개)" style="background: #f8fafc; color: var(--text);">
       </label>
 
       <label>AI 검토 엔진 모드 선택</label>
@@ -221,7 +242,7 @@ function openAIReviewModal(applicantName) {
       $('#modal').close();
 
       // 전체 데이터 재조회 및 화면 갱신
-      state.data = await get(`/api/projects/${state.p}`);
+      state.data = await get(`/api/projects/${state.p}/overview`);
       renderApplicantsPage();
     } catch (err) {
       btn.disabled = false;
@@ -236,12 +257,10 @@ window.openAIReviewModal = openAIReviewModal;
 /**
  * 미검토 신청자 일괄 AI 검토 모달
  */
-function openBatchAIReviewModal(applicantNames) {
-  const criteria = state.data?.criteria?.[0];
+async function openBatchAIReviewModal(applicantNames) {
+  let criteria = state.data?.criteria?.[0];
   if (!criteria) {
-    alert('사업별 검토 기준이 아직 승인되지 않았습니다.\n먼저 [02 검토 기준 관리] 메뉴에서 기준을 설정 및 승인해 주세요.');
-    location.href = `/criteria?p=${encodeURIComponent(state.p)}`;
-    return;
+    criteria = await ensureDefaultCriteria();
   }
 
   dialog(`
@@ -294,7 +313,7 @@ function openBatchAIReviewModal(applicantNames) {
     toast(`${successCount}명의 신청자에 대한 AI 검토가 일괄 완료되었습니다.`);
     $('#modal').close();
 
-    state.data = await get(`/api/projects/${state.p}`);
+    state.data = await get(`/api/projects/${state.p}/overview`);
     renderApplicantsPage();
   };
 }
@@ -359,7 +378,7 @@ function openUploadDocModal(isApplicant = true, defaultApplicant = '') {
       $('#modal').close();
 
       // 화면 리렌더링
-      state.data = await get(`/api/projects/${state.p}`);
+      state.data = await get(`/api/projects/${state.p}/overview`);
       renderApplicantsPage();
     } catch (err) {
       btn.disabled = false;

@@ -238,3 +238,302 @@ def test_ai_features_and_settlement(client):
     exp_res = c.get(f'/api/projects/{p}/settlement/export')
     assert exp_res.status_code == 200
     assert len(exp_res.content) > 100
+
+def test_service_design_toolkit_and_synthetic_users(client):
+    c = client
+    p = project(c, '서비스디자인검증사업')
+
+    # 서비스디자인 툴킷 & 합성사용자 FGI 실행
+    res = c.post(f'/api/projects/{p}/planning/service-design', json={
+        'topic': '지역 유휴공간 활용 청년 소셜벤처 육성',
+        'target': '예비 및 3년 미만 청년 소셜벤처',
+        'budget': '4억원'
+    })
+    assert res.status_code == 200
+    data = res.json()
+    assert data['ok'] is True
+
+    # 1. 대규모 어피니티 다이어그램 클러스터 검증 (KJ Method 6대 축 & 60+장 집적)
+    clusters = data['affinity_clusters']
+    assert len(clusters) >= 6
+    cluster_themes = [cl['theme'] for cl in clusters]
+    assert any('바우처' in theme for theme in cluster_themes)
+    assert any('사다리형' in theme for theme in cluster_themes)
+    total_cards = sum(len(cl['cards']) for cl in clusters)
+    assert total_cards >= 60
+    for cl in clusters:
+        assert 'border_color' in cl
+        assert len(cl['cards']) >= 5
+
+    # 2. 이해관계자 페르소나 및 고객 여정 맵 (Customer Journey Map & HMW)
+    assert len(data['personas']) == 3
+    journey = data['journey_map']
+    assert len(journey) == 4
+    stages = [j['stage'] for j in journey]
+    assert any('모집 및 접수' in s for s in stages) and any('정산' in s for s in stages)
+    for j in journey:
+        assert 'user_feeling' in j
+        assert 'admin_task' in j
+        assert j['hmw'].startswith('HMW')
+
+    # 3. 1단계 타깃 기반 동적 페르소나 자동 생성 API 검증
+    gen_res = c.post(f'/api/projects/{p}/planning/personas/generate', json={
+        'topic': '지역 소셜벤처 육성',
+        'target': '소셜벤처 창업팀',
+        'budget': '4억원'
+    })
+    assert gen_res.status_code == 200
+    gen_data = gen_res.json()
+    assert gen_data['ok'] is True
+    assert len(gen_data['personas']) == 4
+    for p_item in gen_data['personas']:
+        assert 'business_item' in p_item and len(p_item['business_item']) > 0
+        assert 'product_detail' in p_item and len(p_item['product_detail']) > 0
+        assert 'biz_stage' in p_item and len(p_item['biz_stage']) > 0
+        assert 'founder_profile' in p_item and len(p_item['founder_profile']) > 0
+
+    # 4. 1:1 대화형 심층 인터뷰 (In-depth Interview) API 검증
+    target_persona = gen_data['personas'][0]
+    chat_res = c.post(f'/api/projects/{p}/planning/interview/chat', json={
+        'persona': target_persona,
+        'question': '시제품 500만원 선불 바우처 지급 방식에 대해 어떻게 생각하시나요?',
+        'history': [],
+        'topic': '소셜벤처 육성',
+        'target': '소셜벤처'
+    })
+    assert chat_res.status_code == 200
+    chat_data = chat_res.json()
+    assert chat_data['ok'] is True
+    assert len(chat_data['result']['answer']) > 10
+    assert 'barrier_score' in chat_data['result']
+    assert 'sentiment' in chat_data['result']
+
+    # 5. 인터뷰 기록 조회 API 검증
+    logs_res = c.get(f'/api/projects/{p}/planning/interview/logs')
+    assert logs_res.status_code == 200
+    logs_data = logs_res.json()
+    assert len(logs_data['interview_logs']) >= 1
+
+    # 6. 종합 기획안 자동 산출 검증
+    draft = data['draft_plan']
+    assert '소셜벤처' in draft['target_audience']
+    assert '4억원' in draft['total_budget']
+    assert '사다리형' in draft['goal']
+
+def test_chamber_and_core_navigation_routes(client):
+    c = client
+    # 회의실 라우트 접근성 검증
+    res_chamber = c.get('/chamber')
+    assert res_chamber.status_code == 200
+    assert '회의실' in res_chamber.text
+    assert 'chamber.js' in res_chamber.text
+
+    # 기존 /planning 경로의 회의실 매핑 호환성 검증
+    res_plan = c.get('/planning')
+    assert res_plan.status_code == 200
+    assert '회의실' in res_plan.text
+
+    # 서류대조 및 전체 문서검색함 라우트 검증
+    res_runs = c.get('/runs')
+    assert res_runs.status_code == 200
+    assert '서류대조' in res_runs.text
+
+    res_search = c.get('/search')
+    assert res_search.status_code == 200
+    assert '전체 문서검색함' in res_search.text
+
+def test_n_round_chamber_and_chatbot_rag(client):
+    c = client
+    p = project(c, 'N라운드및챗봇검증사업')
+
+    # 1. 문서 등록 후 조사 포함 자연어 질문 테스트 (RAG 한국어 스마트 매칭)
+    upload(c, p, '운영지침.txt', '제3조(지원자격) 본 사업의 신청 자격은 만 39세 이하 청년 창업자로서 공고일 기준 3년 이내 기업에 한한다.\n제5조(지원금) 총사업비의 80% 이내에서 최대 5천만원을 지원한다.')
+    
+    ask_res = c.post(f'/api/projects/{p}/ask', json={
+        'query': '지원 자격 요건이 뭐야?'
+    })
+    assert ask_res.status_code == 200
+    ask_data = ask_res.json()
+    assert len(ask_data['sources']) >= 1
+    assert '[출처 1]' in ask_data['answer'] or '[1]' in ask_data['answer']
+    assert 'id' in ask_data['sources'][0] and 'evidence_id' in ask_data['sources'][0]
+
+    # 2. 멀티 에이전트 5라운드 심의 토론 테스트
+    b5_res = c.post(f'/api/projects/{p}/planning/brainstorm', json={
+        'topic': '청년 로컬크리에이터 육성',
+        'target': '3년 이내 청년',
+        'budget': '5억원',
+        'rounds': 5
+    })
+    assert b5_res.status_code == 200
+    b5_data = b5_res.json()
+    assert any(d.get('round') == 5 for d in b5_data['dialogue'])
+    assert b5_data['rounds_completed'] >= 5
+
+    # 3. 추가 라운드 속개 (+1R 이어하기) 테스트 (6라운드 진행)
+    cont_res = c.post(f'/api/projects/{p}/planning/brainstorm', json={
+        'topic': '청년 로컬크리에이터 육성',
+        'target': '3년 이내 청년',
+        'budget': '5억원',
+        'existing_messages': b5_data['dialogue']
+    })
+    assert cont_res.status_code == 200
+    cont_data = cont_res.json()
+    assert any(d.get('round') == 6 for d in cont_data['dialogue'])
+    assert cont_data['rounds_completed'] == 6
+
+    # 4. 담당자 직접 개입 토론 지시 테스트
+    inter_res = c.post(f'/api/projects/{p}/planning/brainstorm', json={
+        'topic': '청년 로컬크리에이터 육성',
+        'target': '3년 이내 청년',
+        'budget': '5억원',
+        'existing_messages': cont_data['dialogue'],
+        'interjection': '자부담금 10% 대신 현물 5%로 완화할 수 있는지 검토하고 환수 예외 규정을 두어라.'
+    })
+    assert inter_res.status_code == 200
+    inter_data = inter_res.json()
+    user_msgs = [d for d in inter_data['dialogue'] if '담당자' in d['role']]
+    assert len(user_msgs) >= 1
+    assert '현물 5%' in user_msgs[0]['message']
+    assert inter_data['rounds_completed'] == 7
+
+def test_convergence_chamber(client):
+    c = client
+    p = c.post('/api/projects', json={'name': '거시미시 수렴 테스트 사업'}).json()['id']
+    res = c.post(f'/api/projects/{p}/convergence')
+    assert res.status_code == 200
+    data = res.json()
+    assert 'dialogue' in data
+    assert 'matrix' in data
+    assert 'summary' in data
+    assert len(data['dialogue']) >= 3
+    roles = [d['role'] for d in data['dialogue']]
+    assert '거시 전략관' in roles
+    assert '미시 현장관' in roles
+    assert '전략 수렴관' in roles
+    assert data['summary']['alignment_score'] >= 90
+    assert len(data['matrix']) == 3
+
+    # 1단계 기획 자료 + 2단계 FGI 데이터 + 지정 폴더 문서가 있는 실무 환경 검증
+    # 문서 등록
+    upload(c, p, '2026공고지침서.txt', '공고: 청년 딥테크 기업 30팀을 선발하여 총 사업비 12억원을 차등 지원함.')
+    # 1단계 기획 토론 실행
+    b_res = c.post(f'/api/projects/{p}/planning/brainstorm', json={
+        'topic': '글로벌 딥테크 스케일업 지원사업',
+        'target': '창업 5년 이내 딥테크',
+        'budget': '12억원',
+        'rounds': 3
+    })
+    assert b_res.status_code == 200
+
+    # 2단계 서비스디자인 FGI 실행
+    sd_res = c.post(f'/api/projects/{p}/planning/service-design', json={
+        'topic': '글로벌 딥테크 스케일업 지원사업',
+        'target': '창업 5년 이내 딥테크',
+        'budget': '12억원',
+        'custom_personas': [{
+            'name': '딥테크 대표(박성민)',
+            'quote': '시제품 테스팅 장비 임차료 3천만원이 즉시 지원되지 않으면 미국 진출이 무산됩니다.',
+            'barrier_score': 4.5
+        }]
+    })
+    assert sd_res.status_code == 200
+
+    # 거시·미시 전략 수렴 실행 (1, 2단계 데이터 및 지정 문서, KPI 연계 발전 검증)
+    conv_res = c.post(f'/api/projects/{p}/convergence')
+    assert conv_res.status_code == 200
+    conv_data = conv_res.json()
+
+    # 1단계 기획 자료(12억원 등) 및 지정 폴더 문서가 거시 전략관 발언에 반영되었는지 검증
+    macro_msgs = [d['message'] for d in conv_data['dialogue'] if d['role'] == '거시 전략관']
+    assert any('12억원' in m or '2026공고지침서' in m or '딥테크' in m for m in macro_msgs)
+
+    # 2단계 FGI 실증 발언(박성민 대표 VoC, 장벽 4.5점 등)이 미시 현장관 발언에 반영되었는지 검증
+    micro_msgs = [d['message'] for d in conv_data['dialogue'] if d['role'] == '미시 현장관']
+    assert any('박성민' in m or '4.5' in m or '시제품' in m for m in micro_msgs)
+
+    # 수렴 의결서 및 KPI 대조표 검증
+    assert 'kpis' in conv_data
+    assert conv_data['kpis']['total_budget'] == '12억원'
+    assert conv_data['kpis']['avg_barrier'] == 4.5
+
+
+def test_chamber_extension_beyond_round7_and_interjection(client):
+    c = client
+    p = project(c, '7R초과및개입검증사업')
+
+    # 1. 7라운드 심의 완료 상태 생성
+    r7_res = c.post(f'/api/projects/{p}/planning/brainstorm', json={
+        'topic': 'AI 스타트업 발굴 육성',
+        'target': '3년 이내 스타트업',
+        'budget': '10억원',
+        'rounds': 7
+    })
+    assert r7_res.status_code == 200
+    r7_data = r7_res.json()
+    assert r7_data['rounds_completed'] == 7
+    r7_dialogue = r7_data['dialogue']
+    r7_count = len(r7_dialogue)
+
+    # 2. 7라운드 이후 2라운드 추가 연장 (+2R -> 8R, 9R)
+    ext_res = c.post(f'/api/projects/{p}/planning/brainstorm', json={
+        'topic': 'AI 스타트업 발굴 육성',
+        'target': '3년 이내 스타트업',
+        'budget': '10억원',
+        'existing_messages': r7_dialogue,
+        'extension_rounds': 2
+    })
+    assert ext_res.status_code == 200
+    ext_data = ext_res.json()
+    assert ext_data['rounds_completed'] == 9
+    new_rounds = [d.get('round') for d in ext_data['dialogue']]
+    assert 8 in new_rounds
+    assert 9 in new_rounds
+
+    # 8R, 9R 메시지가 7R 마무리 멘트의 무한 반복이 아니라 고유의 심화 논의인지 검증
+    r8_msgs = [d['message'] for d in ext_data['dialogue'] if d.get('round') == 8]
+    r9_msgs = [d['message'] for d in ext_data['dialogue'] if d.get('round') == 9]
+    assert len(r8_msgs) >= 3 and len(r9_msgs) >= 3
+    # 7R 최종 서명 문구와 다른 심화 주제(협약/멘토, TIPS/후속투자 등) 포함 확인
+    assert any('협약' in m or '멘토' in m or '가이드' in m for m in r8_msgs)
+    assert any('TIPS' in m or 'VC' in m or '투자' in m or '스케일업' in m for m in r9_msgs)
+
+    # 3. 사용자 개입 - 의견 수정 지시 (지원금 1억원 상향 및 인원 확대)
+    amend_res = c.post(f'/api/projects/{p}/planning/brainstorm', json={
+        'topic': 'AI 스타트업 발굴 육성',
+        'target': '3년 이내 스타트업',
+        'budget': '10억원',
+        'existing_messages': ext_data['dialogue'],
+        'interjection': '지원금을 기업당 1억원으로 상향 조정하고 지원 대상을 50팀으로 확대하여 즉시 예산 재배분안을 마련하라.'
+    })
+    assert amend_res.status_code == 200
+    amend_data = amend_res.json()
+    user_inter_msgs = [d for d in amend_data['dialogue'] if '담당자' in d.get('role', '')]
+    assert len(user_inter_msgs) >= 1
+    assert '1억원' in user_inter_msgs[-1]['message']
+    # 에이전트들의 응답에 사용자 지시 내용이 직접 반영되어 있는지 검증
+    agent_responses_after = amend_data['dialogue'][len(ext_data['dialogue']):]
+    agent_texts = ' '.join(d['message'] for d in agent_responses_after if '담당자' not in d.get('role', ''))
+    assert '1억원' in agent_texts or '상향' in agent_texts or '50팀' in agent_texts
+    # draft_plan 에도 반영 확인
+    assert amend_data['draft_plan']['status'] == 'review'
+
+    # 4. 사용자 개입 - 토론 종료 및 조기 합의 지시 ("여기서 토론 종료하고 최종 의결해줘")
+    finish_res = c.post(f'/api/projects/{p}/planning/brainstorm', json={
+        'topic': 'AI 스타트업 발굴 육성',
+        'target': '3년 이내 스타트업',
+        'budget': '10억원',
+        'existing_messages': amend_data['dialogue'],
+        'interjection': '충분히 검토되었으니 여기서 토론을 종료하고 최종 합의안으로 즉시 의결해주세요.'
+    })
+    assert finish_res.status_code == 200
+    finish_data = finish_res.json()
+    # 의결 완료 상태로 변경되었는지 확인
+    assert finish_data['draft_plan']['status'] == 'approved'
+    latest_dialogue = finish_data['dialogue']
+    latest_agent_replies = [d for d in latest_dialogue[len(amend_data['dialogue']):] if '담당자' not in d.get('role', '')]
+    assert any('동의' in d['message'] or '종료' in d['message'] or '의결' in d['message'] for d in latest_agent_replies)
+
+
+
+

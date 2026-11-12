@@ -40,73 +40,55 @@ function renderWorkflowStepper(currentStep) {
   const proj = d.project;
   const plan = proj.planning || {};
   const hasPlan = plan.status === 'approved';
-  const hasCriteria = d.criteria && d.criteria.length > 0;
   const applicantDocs = (d.documents || []).filter(x => x.allowed && x.applicant);
   const applicantCount = new Set(applicantDocs.map(x => x.applicant)).size;
   const reviewPending = (d.runs || []).filter(r => r.status === 'review').length;
   const approvedCount = (d.runs || []).filter(r => r.status === 'approved').length;
 
-  const steps = [
+  const isChamberActive = ['chamber', 'planning', 'criteria', 'settlement'].includes(currentStep);
+  const isRunsActive = ['runs', 'applicants', 'selection'].includes(currentStep);
+  const isSearchActive = ['search', 'documents'].includes(currentStep);
+
+  const hubs = [
     {
-      id: 'planning',
-      path: '/planning',
-      num: '01',
-      name: '사업 기획',
-      badge: hasPlan ? badge('기획 확정', 'good') : badge('작성 중', 'warn'),
-      desc: plan.target_count ? `${esc(plan.target_count)} 선발 목표` : '목적 및 예산 정의'
-    },
-    {
-      id: 'criteria',
-      path: '/criteria',
-      num: '02',
-      name: '모집공고 · 기준',
-      badge: hasCriteria ? badge('기준 v' + d.criteria[0].version, 'good') : badge('미확정', 'warn'),
-      desc: hasCriteria ? `${d.criteria[0].required.length}개 필수서류 지정` : '공고 및 검토 기준 승인'
-    },
-    {
-      id: 'applicants',
-      path: '/applicants',
-      num: '03',
-      name: '서류 접수',
-      badge: applicantCount > 0 ? badge(`${applicantCount}명 접수`, 'teal') : badge('접수 대기', ''),
-      desc: applicantDocs.length > 0 ? `총 ${applicantDocs.length}건 서류 보관` : '지원자 서류 등록'
+      id: 'chamber',
+      path: '/chamber',
+      icon: '🏛️',
+      name: '회의실',
+      active: isChamberActive,
+      badge: hasPlan ? badge('기획 수립', 'good') : badge('토론 준비', 'teal'),
+      desc: '기획 토론 · 합성사용자 FGI · 성과 분석'
     },
     {
       id: 'runs',
       path: '/runs',
-      num: '04',
-      name: 'AI 서류 검토',
-      badge: reviewPending > 0 ? badge(`${reviewPending}건 검토대기`, 'warn') : approvedCount > 0 ? badge(`${approvedCount}건 승인완료`, 'good') : badge('대기', ''),
-      desc: '원문 대조 및 담당자 승인'
+      icon: '📋',
+      name: '서류대조',
+      active: isRunsActive,
+      badge: reviewPending > 0 ? badge(`${reviewPending}건 검토대기`, 'warn') : approvedCount > 0 ? badge(`${approvedCount}건 승인`, 'good') : badge(`${applicantCount}명 접수`, ''),
+      desc: 'NotebookLM 3-Pane 원문 대조 & 사실기록부'
     },
     {
-      id: 'selection',
-      path: '/selection',
-      num: '05',
-      name: '선정 · 평가',
-      badge: badge('심사 준비', ''),
-      desc: '평가위원 점수 취합 및 선발'
-    },
-    {
-      id: 'settlement',
-      path: '/settlement',
-      num: '06',
-      name: '정산 · 보고',
-      badge: badge('사후 관리', ''),
-      desc: '집행 증빙 대조 및 결과보고'
+      id: 'search',
+      path: '/search',
+      icon: '🔍',
+      name: '전체 문서검색함',
+      active: isSearchActive,
+      badge: badge(`${(d.documents || []).length}건 보관`, ''),
+      desc: '규정·공고문·접수서류 실시간 대조 검색'
     }
   ];
 
   return `
-    <div class="workflow-stepper" style="grid-template-columns: repeat(6, 1fr); margin-bottom: 20px;">
-      ${steps.map(s => `
-        <div class="stepper-card ${currentStep === s.id ? 'active' : ''}" onclick="location.href='${s.path}?p=' + encodeURIComponent(state.p)" style="cursor: pointer;">
-          <div class="stepper-header">
-            <span class="stepper-num">${s.num}</span>
-            ${s.badge}
+    <div class="workflow-stepper" style="grid-template-columns: repeat(3, 1fr); margin-bottom: 20px; gap: 12px;">
+      ${hubs.map(h => `
+        <div class="stepper-card ${h.active ? 'active' : ''}" onclick="location.href='${h.path}?p=' + encodeURIComponent(state.p)" style="cursor: pointer; padding: 12px 14px; border-radius: 8px;">
+          <div class="stepper-header" style="margin-bottom: 6px;">
+            <span style="font-size: 18px;">${h.icon}</span>
+            ${h.badge}
           </div>
-          <div class="stepper-title">${s.name}</div>
-          <div class="stepper-desc">${s.desc}</div>
+          <div class="stepper-title" style="font-size: 14px; font-weight: 700;">${h.name}</div>
+          <div class="stepper-desc" style="font-size: 11px; color: var(--muted); margin-top: 2px;">${h.desc}</div>
         </div>
       `).join('')}
     </div>

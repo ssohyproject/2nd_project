@@ -172,6 +172,18 @@ a:hover { text-decoration: underline; }
   color: var(--navy);
 }
 
+.sidebar .nav-item:hover {
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: #ffffff !important;
+  text-decoration: none !important;
+}
+
+.sidebar .nav-item-sub:hover {
+  background: rgba(255, 255, 255, 0.06) !important;
+  color: #ffffff !important;
+  text-decoration: none !important;
+}
+
 .sidebar-bottom {
   margin-top: auto;
   padding-top: 20px;

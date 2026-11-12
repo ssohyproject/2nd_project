@@ -3,45 +3,32 @@
  * 공통 사이드바 네비게이션 및 헤더 레이아웃 모듈
  */
 
-const NAV_GROUPS = [
+// 3대 핵심 메뉴 체계 (사용자 요청 반영: 회의실 / 서류대조 / 전체 문서검색함)
+const CORE_NAV_ITEMS = [
   {
-    title: '총괄 현황',
-    items: [
-      { id: 'dashboard', label: '총괄 대시보드', icon: '▥', path: '/dashboard', num: '' },
-    ]
+    id: 'chamber',
+    label: '회의실',
+    icon: '🏛️',
+    path: '/chamber'
   },
   {
-    title: '1. 사업 준비 (Planning)',
-    items: [
-      { id: 'planning', label: '01 사업 기획', icon: '01', path: '/planning', num: '01' },
-      { id: 'criteria', label: '02 공고 및 평가기준', icon: '02', path: '/criteria', num: '02' },
-    ]
+    id: 'runs',
+    label: '서류대조',
+    icon: '📋',
+    path: '/runs'
   },
   {
-    title: '2. 심사 운영 (Screening)',
-    items: [
-      { id: 'applicants', label: '03 서류 접수', icon: '03', path: '/applicants', num: '03' },
-      { id: 'runs', label: '04 NotebookLM 서류 대조', icon: '04', path: '/runs', num: '04' },
-      { id: 'selection', label: '05 최종 선정', icon: '05', path: '/selection', num: '05' },
-    ]
-  },
-  {
-    title: '3. 사후 관리 (Settlement)',
-    items: [
-      { id: 'settlement', label: '06 사후 정산·종료', icon: '06', path: '/settlement', num: '06' },
-    ]
-  },
-  {
-    title: '지능형 문서함 & 설정',
-    items: [
-      { id: 'search', label: '문서 대조 검색 (NotebookLM)', icon: '🔍', path: '/search', num: '' },
-      { id: 'documents', label: '전체 문서 보관함', icon: '📁', path: '/documents', num: '' },
-      { id: 'settings', label: '시스템 설정·감사', icon: '⚙', path: '/settings', num: '' },
-    ]
+    id: 'search',
+    label: '전체 문서검색함',
+    icon: '🔍',
+    path: '/search'
   }
 ];
 
-const NAV_ITEMS = NAV_GROUPS.flatMap(g => g.items);
+const UTILITY_NAV_ITEMS = [
+  { id: 'dashboard', label: '총괄 대시보드', icon: '📊', path: '/dashboard' },
+  { id: 'settings', label: '시스템 설정', icon: '⚙️', path: '/settings' }
+];
 
 /**
  * 레이아웃 초기화 (사이드바, 헤더 렌더링 및 사업 목록 바인딩)
@@ -91,72 +78,118 @@ function renderSidebar(activeId) {
     });
   }
 
-  // 그룹형 네비게이션 HTML 생성
-  const navHtml = NAV_GROUPS.map((group, gIdx) => {
-    const itemsHtml = group.items.map(item => {
-      const isActive = item.id === activeId ? 'active' : '';
-      const badge = item.num ? `<span class="step-num">${item.num}</span>` : `<span style="opacity:0.7; font-size:13px; margin-right:4px;">${item.icon}</span>`;
-      const targetUrl = `${item.path}?p=${encodeURIComponent(state.p)}`;
-      return `
-        <a href="${targetUrl}" class="${isActive}" data-page="${item.id}" style="
-          display: flex; align-items: center; gap: 8px; text-decoration: none;
-          color: ${item.id === activeId ? '#7ef5d4' : '#a8bfbd'};
-          background: ${item.id === activeId ? '#1e5359' : 'transparent'};
-          padding: 7px 11px; font-size: 13px; font-weight: ${item.id === activeId ? '700' : '500'};
-          border-radius: 6px; transition: all 0.15s; margin-bottom: 2px;
-        ">
-          ${badge}
-          <span>${esc(item.label)}</span>
-        </a>
+  // 3대 핵심 메뉴 렌더링 (회의실, 서류대조, 전체 문서검색함)
+  const isChamberActive = ['chamber', 'planning', 'criteria', 'settlement'].includes(activeId);
+  const isRunsActive = ['runs', 'applicants', 'selection'].includes(activeId);
+  const isSearchActive = ['search', 'documents'].includes(activeId);
+
+  const coreNavHtml = CORE_NAV_ITEMS.map(item => {
+    let isActive = false;
+    if (item.id === 'chamber') isActive = isChamberActive;
+    else if (item.id === 'runs') isActive = isRunsActive;
+    else if (item.id === 'search') isActive = isSearchActive;
+
+    const targetUrl = `${item.path}?p=${encodeURIComponent(state.p)}`;
+
+    let subLinksHtml = '';
+    if (item.id === 'runs') {
+      const urlParams = new URLSearchParams(window.location.search);
+      const curTab = urlParams.get('tab');
+      const isIntakeTab = curTab === 'intake' || activeId === 'applicants';
+      const is3PaneTab = curTab === '3pane' || (activeId === 'runs' && !isIntakeTab);
+
+      subLinksHtml = `
+        <div class="nav-sub-items" style="margin-left: 20px; margin-bottom: 6px; display: flex; flex-direction: column; gap: 2px;">
+          <a href="/runs?p=${encodeURIComponent(state.p)}&tab=intake" style="
+            font-size: 12px; color: ${isIntakeTab ? '#7ef5d4' : '#94a3b8'}; text-decoration: none;
+            padding: 4px 8px; border-radius: 4px; font-weight: ${isIntakeTab ? '700' : '400'};
+            background: ${isIntakeTab ? 'rgba(30, 83, 89, 0.45)' : 'transparent'}; display: flex; align-items: center; gap: 6px;
+          ">
+            <span>📑</span> <span>서류 접수 및 대조</span>
+          </a>
+          <a href="/runs?p=${encodeURIComponent(state.p)}&tab=3pane" style="
+            font-size: 12px; color: ${is3PaneTab ? '#7ef5d4' : '#94a3b8'}; text-decoration: none;
+            padding: 4px 8px; border-radius: 4px; font-weight: ${is3PaneTab ? '700' : '400'};
+            background: ${is3PaneTab ? 'rgba(30, 83, 89, 0.45)' : 'transparent'}; display: flex; align-items: center; gap: 6px;
+          ">
+            <span>🔍</span> <span>사실 확인 (3-Pane)</span>
+          </a>
+        </div>
       `;
-    }).join('');
+    }
 
     return `
-      <div style="margin-bottom: 12px;">
-        <div style="font-size: 10px; font-weight: 700; color: #648791; text-transform: uppercase; letter-spacing: 0.05em; padding: 4px 8px 3px 8px; margin-bottom: 2px;">
-          ${esc(group.title)}
-        </div>
-        ${itemsHtml}
+      <div>
+        <a href="${targetUrl}" class="nav-item ${isActive ? 'active' : ''}" data-page="${item.id}" style="
+          display: flex; align-items: center; gap: 12px; text-decoration: none;
+          color: ${isActive ? '#7ef5d4' : '#cbd5e1'};
+          background: ${isActive ? 'rgba(30, 83, 89, 0.6)' : 'transparent'};
+          border-left: 3px solid ${isActive ? '#7ef5d4' : 'transparent'};
+          padding: 10px 14px; font-size: 14px; font-weight: ${isActive ? '700' : '500'};
+          border-radius: ${isActive ? '0 8px 8px 0' : '6px'};
+          transition: all 0.15s ease; margin-bottom: ${subLinksHtml ? '3px' : '3px'};
+        ">
+          <span style="font-size: 17px; line-height: 1;">${item.icon}</span>
+          <span style="letter-spacing: -0.2px;">${esc(item.label)}</span>
+        </a>
+        ${subLinksHtml}
       </div>
     `;
   }).join('');
 
+  const utilityNavHtml = UTILITY_NAV_ITEMS.map(item => {
+    const isActive = item.id === activeId;
+    const targetUrl = `${item.path}?p=${encodeURIComponent(state.p)}`;
+    return `
+      <a href="${targetUrl}" class="nav-item-sub ${isActive ? 'active' : ''}" data-page="${item.id}" style="
+        display: flex; align-items: center; gap: 10px; text-decoration: none;
+        color: ${isActive ? '#7ef5d4' : '#94a3b8'};
+        background: ${isActive ? 'rgba(30, 83, 89, 0.35)' : 'transparent'};
+        padding: 8px 12px; font-size: 13px; font-weight: ${isActive ? '700' : '500'};
+        border-radius: 6px; transition: all 0.15s ease; margin-bottom: 2px;
+      ">
+        <span style="font-size: 14px; opacity: 0.85;">${item.icon}</span>
+        <span>${esc(item.label)}</span>
+      </a>
+    `;
+  }).join('');
+
   aside.innerHTML = `
-    <a href="/dashboard?p=${encodeURIComponent(state.p)}" class="brand" style="text-decoration:none;">
+    <a href="/chamber?p=${encodeURIComponent(state.p)}" class="brand" style="text-decoration:none; margin-bottom: 20px;">
       <b>V</b>
       <div>
         ventureops
-        <small>ENTERPRISE LOCAL AI</small>
+        <small>LOCAL AI SUITE</small>
       </div>
     </a>
 
-    <div style="margin-bottom: 20px;">
+    <div style="margin-bottom: 22px; padding-bottom: 16px; border-bottom: 1px solid rgba(255,255,255,0.08);">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 6px;">
-        <span class="overline">사업 선택 (메인 · 서브)</span>
-        ${current ? `<button type="button" id="layoutEditProjectBtn" style="background:none; border:none; color:var(--accent); font-size:11px; cursor:pointer; padding:0;">✎ 사업 수정</button>` : ''}
+        <span class="overline" style="color: #94a3b8; font-size: 11px;">관리 사업</span>
+        <div style="display: flex; gap: 8px;">
+          ${current ? `<button type="button" id="layoutEditProjectBtn" style="background:none; border:none; color:#7ef5d4; font-size:11px; cursor:pointer; padding:0;" title="현재 사업 정보 수정">✎ 수정</button>` : ''}
+          <button type="button" id="layoutNewMainProjBtn" style="background:none; border:none; color:#7ef5d4; font-size:11px; cursor:pointer; padding:0; font-weight:600;" title="신규 사업 추가">+ 새 사업</button>
+        </div>
       </div>
       
-      <select id="layoutProjectSelect" style="margin: 0 0 10px 0; background: var(--navy-light); border: 1px solid #335965; color: white; padding: 9px; border-radius: 8px; width: 100%; font-size: 13px;">
+      <select id="layoutProjectSelect" style="margin: 0; background: var(--navy-light); border: 1px solid #335965; color: white; padding: 8px 10px; border-radius: 6px; width: 100%; font-size: 13px;">
         ${selectOptionsHtml}
       </select>
-
-      <div style="display: flex; gap: 6px;">
-        <button type="button" id="layoutNewMainProjBtn" class="outline" style="flex: 1; padding: 7px 4px; font-size: 11px;">+ 메인 사업</button>
-        <button type="button" id="layoutNewSubProjBtn" class="outline" style="flex: 1; padding: 7px 4px; font-size: 11px;">+ 서브 트랙</button>
-      </div>
     </div>
 
-    <div class="overline" style="margin-bottom: 8px;">LIFECYCLE PIPELINE</div>
-    <nav style="display: flex; flex-direction: column; gap: 4px;">
-      ${navHtml}
+    <div class="overline" style="margin-bottom: 8px; color: #94a3b8; font-size: 11px;">핵심 업무</div>
+    <nav style="display: flex; flex-direction: column; gap: 2px; margin-bottom: 20px;">
+      ${coreNavHtml}
     </nav>
 
-    <div class="sidebar-bottom">
-      <div><span class="dot"></span>시스템 정상 운영중</div>
-      <p>온프레미스 망분리 모드<br>모든 파일과 DB는 로컬 PC에서 안전하게 처리됩니다.</p>
-      <div style="display: flex; align-items: center;">
-        <span class="avatar">운영</span>
-        <span>사업관리 전담팀</span>
+    <div class="overline" style="margin-bottom: 8px; color: #64748b; font-size: 10.5px;">보조 도구</div>
+    <div style="display: flex; flex-direction: column; gap: 2px; margin-bottom: 16px;">
+      ${utilityNavHtml}
+    </div>
+
+    <div class="sidebar-bottom" style="margin-top: auto; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.08);">
+      <div style="display:flex; align-items:center; gap:6px; font-size: 11px; color: #a8dadc;">
+        <span class="dot"></span>오프라인 로컬 보안 (127.0.0.1)
       </div>
     </div>
   `;

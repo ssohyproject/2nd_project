@@ -157,9 +157,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 function openBrainstormModal() {
   const currentPlan = state.data?.project?.planning || {};
   dialog(`
-    <h2>🤖 AI 기획 브레인스토밍 토론실 (Chamber)</h2>
+    <h2>🤖 AI 기획 브레인스토밍 & 서비스디자인 랩</h2>
     <p class="muted" style="margin: 0 0 12px 0; font-size: 13px;">
-      <b>3인의 전문 페르소나 에이전트</b>(전략 기획관, 예산·행정 심의관, 평가지표 설계관)가 회의를 열어 최적의 사업 추진 계획을 도출합니다.
+      <b>전문 멀티 에이전트 교차 심의 토론</b>과 <b>합성사용자(FGI) 및 어피니티 다이어그램</b>으로 기획안을 다각도로 검증하고 고도화합니다.
     </p>
 
     <form id="brainstormForm" class="stack" style="gap: 12px;">
@@ -179,20 +179,67 @@ function openBrainstormModal() {
         </label>
       </div>
 
-      <div class="row" style="justify-content: flex-end; gap: 8px;">
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <label style="font-size: 11.5px; margin: 0; color: var(--navy); font-weight: 600; white-space: nowrap;">목표 심의 라운드:</label>
+        <select id="modalRoundsSelect" style="flex: 1; padding: 6px 8px; font-size: 12px; border: 1px solid var(--border); border-radius: 6px; background: #f8fafc;">
+          <option value="1">1라운드 (신속 약식 심의: 핵심 쟁점 즉시 도출)</option>
+          <option value="2">2라운드 (교차 반론 & 2단계 사다리 절충안 공방)</option>
+          <option value="3" selected>3라운드 (정립-반정립-종합 기본 심의)</option>
+          <option value="5">5라운드 (환수/제재 및 가점 쿼터 심화 공방)</option>
+          <option value="7">7라운드 (사후관리·공공조달 전원 서명 끝장 합의)</option>
+        </select>
+      </div>
+
+      <div class="row" style="justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 4px;">
         <button type="button" data-action="close" class="ghost" style="border: 1px solid var(--border);">닫기</button>
         <button type="submit" id="startBrainstormBtn" class="primary" style="background: var(--teal); border-color: var(--teal);">
-          🚀 전문 에이전트 실시간 토론 시작
+          🚀 멀티 에이전트 실시간 토론 개시
+        </button>
+        <button type="button" id="startServiceDesignBtn" class="primary" style="background: #6366f1; border-color: #6366f1;">
+          🧩 어피니티 다이어그램 & 합성사용자 FGI
         </button>
       </div>
     </form>
 
     <div id="brainstormResultArea" style="display: none; margin-top: 16px; border-top: 1px solid var(--border); padding-top: 14px;">
-      <h3 style="margin: 0 0 10px 0; font-size: 14px;">💬 에이전트 간 토론 회의록 피드</h3>
-      <div id="dialogueFeed" style="display: flex; flex-direction: column; gap: 10px; max-height: 240px; overflow-y: auto; background: #f8fafc; padding: 12px; border-radius: 8px; border: 1px solid var(--border);"></div>
+      <!-- 서브 탭 헤더 (여정 맵 제거) -->
+      <div style="display: flex; gap: 6px; border-bottom: 2px solid #e2e8f0; margin-bottom: 12px; padding-bottom: 4px; overflow-x: auto;">
+        <button type="button" id="tabDialogueBtn" class="tab-sub active" style="padding: 6px 12px; border: none; background: transparent; font-size: 12px; font-weight: 700; cursor: pointer; color: var(--navy); border-bottom: 2px solid var(--teal); margin-bottom: -6px;">💬 에이전트 심의 토론</button>
+        <button type="button" id="tabAffinityBtn" class="tab-sub" style="padding: 6px 12px; border: none; background: transparent; font-size: 12px; font-weight: 600; cursor: pointer; color: var(--muted); margin-bottom: -6px;">🧩 어피니티 다이어그램</button>
+        <button type="button" id="tabSyntheticBtn" class="tab-sub" style="padding: 6px 12px; border: none; background: transparent; font-size: 12px; font-weight: 600; cursor: pointer; color: var(--muted); margin-bottom: -6px;">👥 합성사용자 FGI 패널</button>
+      </div>
 
-      <div class="card" style="margin-top: 12px; padding: 12px; background: #f2f8f5; border: 1px solid var(--teal);">
-        <strong style="color: var(--teal); font-size: 13px;">📋 토론 합의 기획안 초안 도출</strong>
+      <!-- 탭 컨텐츠 1: 토론 피드 및 연장/단축 바 -->
+      <div id="tabDialogueContent" class="tab-sub-pane" style="display: block;">
+        <div id="dialogueFeed" style="display: flex; flex-direction: column; gap: 10px; max-height: 320px; overflow-y: auto; background: #f8fafc; padding: 12px; border-radius: 8px; border: 1px solid var(--border);"></div>
+        <div id="modalDialogueControls" style="display: flex; justify-content: space-between; align-items: center; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); flex-wrap: wrap; gap: 6px;">
+          <span class="muted" style="font-size: 11px;">토론 제어:</span>
+          <div style="display: flex; gap: 4px;">
+            <button type="button" id="btnModalEarlyStop" class="ghost" style="padding: 3px 8px; font-size: 10.5px; border: 1px solid #f87171; color: #dc2626; background: #fef2f2; font-weight: 700; border-radius: 4px; cursor: pointer;">
+              🛑 즉시 조기 종료 및 의결
+            </button>
+            <button type="button" id="btnModalNextRound" class="ghost" style="padding: 3px 8px; font-size: 10.5px; border: 1px solid var(--teal); color: var(--teal); background: #f2f8f5; font-weight: 600; border-radius: 4px; cursor: pointer;">
+              ⚡ +1R 속개
+            </button>
+            <button type="button" id="btnModalNextTwoRounds" class="ghost" style="padding: 3px 8px; font-size: 10.5px; border: 1px solid #6366f1; color: #4f46e5; background: #eef2ff; font-weight: 600; border-radius: 4px; cursor: pointer;">
+              ⏩ +2R 심화
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 탭 컨텐츠 2: 어피니티 다이어그램 (가로형 횡스크롤 캔버스) -->
+      <div id="tabAffinityContent" class="tab-sub-pane" style="display: none;">
+        <div id="affinityBoard" style="display: flex; gap: 12px; overflow-x: auto; padding-bottom: 8px; min-height: 280px; max-height: 420px; background: #f8fafc; padding: 12px; border-radius: 8px; border: 1px solid var(--border); scroll-behavior: smooth;"></div>
+      </div>
+
+      <!-- 탭 컨텐츠 3: 합성사용자 FGI 패널 -->
+      <div id="tabSyntheticContent" class="tab-sub-pane" style="display: none;">
+        <div id="syntheticUsersFeed" style="display: flex; flex-direction: column; gap: 10px; max-height: 340px; overflow-y: auto; background: #f8fafc; padding: 12px; border-radius: 8px; border: 1px solid var(--border);"></div>
+      </div>
+
+      <div class="card" style="margin-top: 14px; padding: 12px; background: #f2f8f5; border: 1px solid var(--teal);">
+        <strong style="color: var(--teal); font-size: 13px;">📋 도출 기획안 초안</strong>
         <div id="draftPlanSummary" style="font-size: 12px; line-height: 1.6; margin-top: 6px;"></div>
         <button type="button" id="applyPlanToFormBtn" class="primary" style="width: 100%; margin-top: 10px;">
           ✨ 이 기획안 초안을 입력 폼에 즉시 적용하기
@@ -201,95 +248,322 @@ function openBrainstormModal() {
     </div>
   `);
 
+  const switchTab = (tabId) => {
+    const tabs = [
+      { btn: $('#tabDialogueBtn'), pane: $('#tabDialogueContent') },
+      { btn: $('#tabAffinityBtn'), pane: $('#tabAffinityContent') },
+      { btn: $('#tabSyntheticBtn'), pane: $('#tabSyntheticContent') }
+    ];
+    tabs.forEach(t => {
+      if (!t.btn || !t.pane) return;
+      if (t.btn.id === tabId) {
+        t.btn.style.color = 'var(--navy)';
+        t.btn.style.borderBottom = '2px solid var(--teal)';
+        t.btn.style.fontWeight = '700';
+        t.pane.style.display = 'block';
+      } else {
+        t.btn.style.color = 'var(--muted)';
+        t.btn.style.borderBottom = 'none';
+        t.btn.style.fontWeight = '600';
+        t.pane.style.display = 'none';
+      }
+    });
+  };
+
+  $('#tabDialogueBtn')?.addEventListener('click', () => switchTab('tabDialogueBtn'));
+  $('#tabAffinityBtn')?.addEventListener('click', () => switchTab('tabAffinityBtn'));
+  $('#tabSyntheticBtn')?.addEventListener('click', () => switchTab('tabSyntheticBtn'));
+
+  let latestDraftPlan = null;
+  let modalDialogue = [];
+
+  const bindDraftPlan = (p) => {
+    latestDraftPlan = p;
+    const draftArea = $('#draftPlanSummary');
+    if (!draftArea || !p) return;
+    draftArea.innerHTML = `
+      <div><b>• 목표:</b> ${esc(p.goal)}</div>
+      <div><b>• 대상:</b> ${esc(p.target_audience)} (${esc(p.target_count)})</div>
+      <div><b>• 예산:</b> ${esc(p.total_budget)}</div>
+      <div><b>• 일정:</b> ${esc(p.schedule)}</div>
+    `;
+
+    $('#applyPlanToFormBtn').onclick = () => {
+      const form = $('#planningForm');
+      if (form && latestDraftPlan) {
+        if (latestDraftPlan.goal) form.querySelector('[name="goal"]').value = latestDraftPlan.goal;
+        if (latestDraftPlan.target_audience) form.querySelector('[name="target_audience"]').value = latestDraftPlan.target_audience;
+        if (latestDraftPlan.target_count) form.querySelector('[name="target_count"]').value = latestDraftPlan.target_count;
+        if (latestDraftPlan.total_budget) form.querySelector('[name="total_budget"]').value = latestDraftPlan.total_budget;
+        if (latestDraftPlan.schedule) form.querySelector('[name="schedule"]').value = latestDraftPlan.schedule;
+      }
+      toast('기획안 초안이 입력 폼에 반영되었습니다!');
+      $('#modal').close();
+    };
+  };
+
+  // 1) 3R 토론 실행
   $('#brainstormForm').onsubmit = async (e) => {
     e.preventDefault();
     const btn = $('#startBrainstormBtn');
     btn.disabled = true;
-    btn.textContent = '3인 에이전트 회의 진행 중...';
+    const selectedRounds = parseInt($('#modalRoundsSelect')?.value || '3', 10);
+    btn.textContent = `3인 에이전트 ${selectedRounds}R 회의 진행 중...`;
 
     const fd = new FormData(e.target);
     const payload = {
       topic: fd.get('topic')?.trim() || '',
       target: fd.get('target')?.trim() || '',
-      budget: fd.get('budget')?.trim() || ''
+      budget: fd.get('budget')?.trim() || '',
+      rounds: selectedRounds
     };
 
     try {
       const res = await post(`/api/projects/${state.p}/planning/brainstorm`, payload);
-      
       const resArea = $('#brainstormResultArea');
       const feed = $('#dialogueFeed');
-      const draftArea = $('#draftPlanSummary');
       
-      if (resArea && feed && draftArea) {
+      if (resArea && feed) {
         resArea.style.display = 'block';
         feed.innerHTML = '';
+        switchTab('tabDialogueBtn');
+        modalDialogue = res.dialogue || [];
         
-        const roundTitles = {
-          1: '🥊 [1라운드] 전략 입론 및 현실성·변별력 교차 검증',
-          2: '⚡ [2라운드] 상호 비판 수용 및 사다리형 절충안 도출',
-          3: '🤝 [3라운드] 부문별 합의 및 최종 기획안 의결'
-        };
-
-        let currentRound = 0;
-        for (const d of res.dialogue) {
-          const rNum = d.round || 1;
-          if (rNum !== currentRound) {
-            currentRound = rNum;
-            const rHeader = document.createElement('div');
-            rHeader.style.cssText = 'padding: 4px 8px; font-weight: 700; font-size: 11px; color: var(--navy); background: #e2e8f0; border-radius: 4px; margin: 4px 0;';
-            rHeader.textContent = roundTitles[rNum] || `[라운드 ${rNum}]`;
-            feed.appendChild(rHeader);
-          }
-
-          const card = document.createElement('div');
-          const isStrategy = d.role.includes('전략');
-          const isBudget = d.role.includes('예산');
-          const borderColor = isStrategy ? 'var(--teal)' : isBudget ? '#eab308' : '#6366f1';
-          card.style.cssText = `background: #fff; padding: 10px 12px; border-radius: 6px; border-left: 4px solid ${borderColor}; border-top: 1px solid #e2e8f0; border-right: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; animation: fadeIn 0.3s ease;`;
-          card.innerHTML = `
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-              <span style="font-weight: 700; font-size: 12px; color: var(--navy);">${d.avatar} ${esc(d.role)}</span>
-              <span class="badge" style="font-size: 10px;">Round ${rNum}</span>
-            </div>
-            <div style="font-size: 12px; line-height: 1.55; color: #1e293b;">
-              ${esc(d.message)}
-            </div>
-          `;
-          feed.appendChild(card);
-          feed.scrollTop = feed.scrollHeight;
-          // 회의 피드 순차 출력 애니메이션 효과
-          await new Promise(resolve => setTimeout(resolve, 180));
-        }
-
-        const p = res.draft_plan;
-        draftArea.innerHTML = `
-          <div><b>• 목표:</b> ${esc(p.goal)}</div>
-          <div><b>• 대상:</b> ${esc(p.target_audience)} (${esc(p.target_count)})</div>
-          <div><b>• 예산:</b> ${esc(p.total_budget)}</div>
-          <div><b>• 일정:</b> ${esc(p.schedule)}</div>
-        `;
-
-        $('#applyPlanToFormBtn').onclick = () => {
-          const form = $('#planningForm');
-          if (form) {
-            if (p.goal) form.querySelector('[name="goal"]').value = p.goal;
-            if (p.target_audience) form.querySelector('[name="target_audience"]').value = p.target_audience;
-            if (p.target_count) form.querySelector('[name="target_count"]').value = p.target_count;
-            if (p.total_budget) form.querySelector('[name="total_budget"]').value = p.total_budget;
-            if (p.schedule) form.querySelector('[name="schedule"]').value = p.schedule;
-          }
-          toast('기획안 초안이 입력 폼에 반영되었습니다!');
-          $('#modal').close();
-        };
+        await renderModalDialogueCards(modalDialogue, feed, 0);
+        bindDraftPlan(res.draft_plan);
       }
     } catch (err) {
       alert(err.message || '브레인스토밍 실패');
     } finally {
       btn.disabled = false;
-      btn.textContent = '🚀 전문 에이전트 실시간 토론 시작';
+      btn.textContent = '🚀 멀티 에이전트 실시간 토론 개시';
     }
   };
+
+  // 모달 내 대화 카드 순차 렌더러
+  async function renderModalDialogueCards(messages, feed, startIdx = 0) {
+    const roundTitles = {
+      1: '🥊 [1라운드: 입론 & 맹점 폭로] 전략 입론 vs 예산 현실성 vs 평가 변별력 교차 검증',
+      2: '⚡ [2라운드: 교차 반론 & 절충안] 상호 비판 수용 및 2단계 사다리형 대안 공방',
+      3: '🤝 [3라운드: 조건부 수용 & 합의] 예산 안전장치·평가지표 결합 1차 의결',
+      4: '⚖️ [4라운드: 심화 공방] 부정수급 환수 및 성실실패 소명 규정',
+      5: '🎯 [5라운드: 심화 공방] 로컬 및 재창업 20% 쿼터제 심의',
+      6: '🌐 [6라운드: 심화 공방] 공공조달 사후관리 마일스톤 연계',
+      7: '📜 [7라운드: 최종 의결] 3인 만장일치 완결형 기획안 공식 서명 선포'
+    };
+
+    let lastRound = 0;
+    feed.querySelectorAll('[data-r]').forEach(el => {
+      const r = parseInt(el.getAttribute('data-r'), 10);
+      if (r > lastRound) lastRound = r;
+    });
+
+    for (let i = startIdx; i < messages.length; i++) {
+      const d = messages[i];
+      const rNum = d.round || 1;
+      if (rNum !== lastRound) {
+        lastRound = rNum;
+        const rh = document.createElement('div');
+        rh.setAttribute('data-r', lastRound);
+        rh.style.cssText = 'padding: 4px 8px; font-weight: 700; font-size: 11px; color: var(--navy); background: #e2e8f0; border-radius: 4px; margin: 6px 0 2px 0; border-left: 3px solid var(--navy);';
+        rh.textContent = roundTitles[rNum] || `[심의 라운드 ${rNum}]`;
+        feed.appendChild(rh);
+      }
+
+      const card = document.createElement('div');
+      const isStrat = d.role.includes('전략');
+      const isBudg = d.role.includes('예산');
+      const bColor = isStrat ? 'var(--teal)' : isBudg ? '#eab308' : '#6366f1';
+      card.style.cssText = `background: #fff; padding: 9px 11px; border-radius: 6px; border-left: 4px solid ${bColor}; border-top: 1px solid #e2e8f0; border-right: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; animation: fadeIn 0.25s ease;`;
+      card.innerHTML = `
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px;">
+          <span style="font-weight: 700; font-size: 11.5px; color: var(--navy);">${d.avatar || '🤖'} ${esc(d.role)}</span>
+          <span class="badge" style="font-size: 9.5px;">Round ${rNum}</span>
+        </div>
+        <div style="font-size: 11.5px; line-height: 1.5; color: #1e293b;">${esc(d.message)}</div>
+      `;
+      feed.appendChild(card);
+      feed.scrollTop = feed.scrollHeight;
+      await new Promise(r => setTimeout(r, 120));
+    }
+  }
+
+  // 모달 내 조기 종료(단축) 핸들러
+  $('#btnModalEarlyStop')?.addEventListener('click', async () => {
+    if (!modalDialogue || modalDialogue.length === 0) {
+      alert('먼저 토론을 개시해 주세요.');
+      return;
+    }
+    if (!confirm('현 시점 논의를 바탕으로 토론을 즉시 종료하고 기획안 합의를 의결하시겠습니까?')) return;
+    const formEl = $('#brainstormForm');
+    const fd = formEl ? new FormData(formEl) : null;
+    const btn = $('#btnModalEarlyStop');
+    btn.disabled = true;
+    btn.textContent = '조기 의결 중...';
+    try {
+      const res = await post(`/api/projects/${state.p}/planning/brainstorm`, {
+        topic: fd?.get('topic')?.trim() || '',
+        target: fd?.get('target')?.trim() || '',
+        budget: fd?.get('budget')?.trim() || '',
+        existing_messages: modalDialogue,
+        early_stop: true
+      });
+      const startIdx = modalDialogue.length;
+      modalDialogue = res.dialogue || [];
+      await renderModalDialogueCards(modalDialogue, $('#dialogueFeed'), startIdx);
+      bindDraftPlan(res.draft_plan);
+      toast('🛑 토론이 조기 종료되고 기획안이 의결되었습니다.');
+    } catch (err) {
+      alert(err.message || '조기 종료 실패');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '🛑 즉시 조기 종료 및 의결';
+    }
+  });
+
+  // 모달 내 연장(+1R, +2R) 핸들러
+  const handleModalExtension = async (extCount) => {
+    if (!modalDialogue || modalDialogue.length === 0) {
+      alert('먼저 토론을 개시해 주세요.');
+      return;
+    }
+    const formEl = $('#brainstormForm');
+    const fd = formEl ? new FormData(formEl) : null;
+    const btn = extCount === 2 ? $('#btnModalNextTwoRounds') : $('#btnModalNextRound');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = extCount === 2 ? '+2R 진행 중...' : '+1R 속개 중...';
+    }
+    try {
+      const res = await post(`/api/projects/${state.p}/planning/brainstorm`, {
+        topic: fd?.get('topic')?.trim() || '',
+        target: fd?.get('target')?.trim() || '',
+        budget: fd?.get('budget')?.trim() || '',
+        existing_messages: modalDialogue,
+        extension_rounds: extCount
+      });
+      const startIdx = modalDialogue.length;
+      modalDialogue = res.dialogue || [];
+      await renderModalDialogueCards(modalDialogue, $('#dialogueFeed'), startIdx);
+      bindDraftPlan(res.draft_plan);
+      toast(`심화 라운드(${res.rounds_completed}R) 토론이 이어졌습니다.`);
+    } catch (err) {
+      alert(err.message || '추가 라운드 실패');
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = extCount === 2 ? '⏩ +2R 심화' : '⚡ +1R 속개';
+      }
+    }
+  };
+  $('#btnModalNextRound')?.addEventListener('click', () => handleModalExtension(1));
+  $('#btnModalNextTwoRounds')?.addEventListener('click', () => handleModalExtension(2));
+
+  // 2) 서비스디자인 툴킷 & 합성사용자 FGI 실행
+  $('#startServiceDesignBtn')?.addEventListener('click', async () => {
+    const formEl = $('#brainstormForm');
+    const fd = new FormData(formEl);
+    const payload = {
+      topic: fd.get('topic')?.trim() || '',
+      target: fd.get('target')?.trim() || '',
+      budget: fd.get('budget')?.trim() || ''
+    };
+    if (!payload.topic) {
+      alert('사업 기획 어젠다를 입력해주세요.');
+      return;
+    }
+
+    const btn = $('#startServiceDesignBtn');
+    btn.disabled = true;
+    btn.textContent = 'FGI 패널 & 어피니티 분석 가동 중...';
+
+    try {
+      const res = await post(`/api/projects/${state.p}/planning/service-design`, payload);
+      const resArea = $('#brainstormResultArea');
+      resArea.style.display = 'block';
+
+      // (A) 어피니티 다이어그램 렌더링 (가로형 횡스크롤 캔버스)
+      const affBoard = $('#affinityBoard');
+      if (affBoard && res.affinity_clusters) {
+        affBoard.innerHTML = res.affinity_clusters.map(c => `
+          <div style="flex: 0 0 280px; max-width: 300px; background: #ffffff; border: 1px solid ${c.border_color || '#cbd5e1'}; border-top: 4px solid ${c.border_color || 'var(--teal)'}; border-radius: 6px; padding: 10px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.04);">
+            <div style="font-weight: 700; font-size: 12px; color: var(--navy); display: flex; align-items: center; justify-content: space-between;">
+              <span>${esc(c.theme || c.cluster || '')}</span>
+              <span class="badge" style="background: ${(c.border_color || '#0d9488')}20; color: ${c.border_color || '#0d9488'}; font-size: 10px;">${(c.cards || []).length}장</span>
+            </div>
+            ${c.summary ? `<div style="font-size: 11px; color: var(--muted); line-height: 1.35; font-style: italic;">📌 ${esc(c.summary)}</div>` : ''}
+            <div style="display: flex; flex-direction: column; gap: 6px; max-height: 280px; overflow-y: auto; padding: 2px;">
+              ${(c.cards || []).map(card => {
+                const role = typeof card === 'string' ? '' : (card.role || card.author || '');
+                const content = typeof card === 'string' ? card : (card.content || '');
+                const code = card.code || '';
+                return `
+                  <div style="background: ${card.color || '#fef9c3'}; border: 1px solid rgba(0,0,0,0.08); padding: 7px 9px; border-radius: 4px; font-size: 11px; line-height: 1.4; color: #1e293b; box-shadow: 1px 2px 4px rgba(0,0,0,0.05);">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;">
+                      ${code ? `<span style="font-weight: 800; font-size: 9px; color: #312e81;">#${esc(code)}</span>` : ''}
+                      ${role ? `<span style="font-weight: 600; font-size: 9.5px; color: #475569;">${esc(role)}</span>` : ''}
+                    </div>
+                    <div>${esc(content)}</div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        `).join('');
+      }
+
+      // (B) 합성사용자 FGI 패널 렌더링
+      const synFeed = $('#syntheticUsersFeed');
+      if (synFeed && res.synthetic_users) {
+        synFeed.innerHTML = res.synthetic_users.map(u => {
+          const score = u.barrier_score ?? u.hurdle_score ?? 3.5;
+          const scoreText = typeof score === 'number' && score <= 5 ? `${score} / 5.0` : `${score}점`;
+          const hurdleColor = score >= 4 || score >= 80 ? '#ef4444' : score >= 3 || score >= 60 ? '#f59e0b' : '#10b981';
+          return `
+            <div style="background: #ffffff; border: 1px solid var(--border); border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px;">
+              <div style="display: flex; justify-content: space-between; align-items: center;">
+                <span style="font-weight: 700; font-size: 13px; color: var(--navy);">
+                  ${u.avatar || '👤'} ${esc(u.name)}
+                  ${u.tag ? `<span class="badge" style="font-size: 10px; margin-left: 6px;">${esc(u.tag)}</span>` : ''}
+                </span>
+                <span class="badge" style="background: ${hurdleColor}15; color: ${hurdleColor}; font-weight: 700; font-size: 11px;">
+                  체감 지원 장벽 ${scoreText}
+                </span>
+              </div>
+              ${u.sentiment ? `<div style="font-size: 11px; color: var(--muted);">태도: <b>${esc(u.sentiment)}</b></div>` : ''}
+              
+              <!-- FGI 인터뷰 따옴표 -->
+              <div style="background: #fdfbf7; border-left: 3px solid #f59e0b; padding: 8px 10px; font-style: italic; font-size: 12px; color: #1e293b; border-radius: 4px;">
+                "${esc(u.quote || u.fgi_quote || '')}"
+              </div>
+
+              <!-- 제언/개선요구 -->
+              ${u.suggestion ? `
+                <div style="background: #eff6ff; border: 1px dashed #93c5fd; padding: 6px 8px; border-radius: 4px; font-size: 11px; color: #1e40af;">
+                  <b>💡 개선 요구:</b> ${esc(u.suggestion)}
+                </div>
+              ` : ''}
+            </div>
+          `;
+        }).join('');
+      }
+
+      // 기본적으로 어피니티 다이어그램 탭 활성화
+      switchTab('tabAffinityBtn');
+
+      // 기획안 바인딩
+      if (res.draft_plan) {
+        bindDraftPlan(res.draft_plan);
+      }
+
+      toast('서비스디자인 분석 및 합성사용자 FGI가 완료되었습니다!');
+    } catch (err) {
+      alert(err.message || '서비스디자인 분석 실패');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '🧩 서비스디자인 툴킷 & 합성사용자 FGI';
+    }
+  });
 }
 
 function openUploadCommonDocModal() {
