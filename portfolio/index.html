@@ -1,0 +1,841 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VentureOps · 비개발자도 바로 이해하는 AI 사업관리 비서</title>
+  <style>
+    :root {
+      --bg: #f4f7f6;
+      --surface: #ffffff;
+      --ink: #0f172a;
+      --muted: #475569;
+      --line: #e2e8f0;
+      --brand-dark: #0f3d36;
+      --brand: #0d9488;
+      --brand-soft: #ccfbf1;
+      --accent: #0f766e;
+      --warm-bg: #fffbeb;
+      --warm-line: #fde68a;
+      --radius: 16px;
+      --shadow: 0 10px 30px rgba(15, 61, 54, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", sans-serif;
+      color: var(--ink);
+      background: var(--bg);
+      line-height: 1.65;
+    }
+    a { color: inherit; text-decoration: none; }
+    .container { max-width: 1160px; margin: 0 auto; padding: 0 24px; }
+
+    /* Top Nav */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(15, 61, 54, 0.96);
+      backdrop-filter: blur(8px);
+      color: #fff;
+      border-bottom: 1px solid rgba(255,255,255,0.1);
+    }
+    .nav-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 64px;
+    }
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 18px;
+      letter-spacing: -0.02em;
+    }
+    .logo-badge {
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      background: var(--brand);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      color: #fff;
+    }
+    .nav-links {
+      display: flex;
+      gap: 22px;
+      font-size: 14px;
+      color: rgba(255,255,255,0.88);
+    }
+    .nav-links a:hover { color: #fff; }
+    @media (max-width: 720px) {
+      .nav-links { display: none; }
+    }
+
+    /* Hero */
+    .hero {
+      background: linear-gradient(135deg, #0f3d36 0%, #115e59 100%);
+      color: #fff;
+      padding: 64px 0 56px;
+    }
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(255,255,255,0.14);
+      border: 1px solid rgba(255,255,255,0.22);
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 18px;
+    }
+    .hero h1 {
+      margin: 0 0 16px;
+      font-size: clamp(28px, 4vw, 42px);
+      line-height: 1.25;
+      letter-spacing: -0.03em;
+    }
+    .hero p {
+      margin: 0 0 28px;
+      max-width: 780px;
+      color: rgba(255,255,255,0.9);
+      font-size: 17px;
+    }
+    .hero-stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px;
+      margin-top: 24px;
+    }
+    .stat-card {
+      background: rgba(255,255,255,0.1);
+      border: 1px solid rgba(255,255,255,0.18);
+      border-radius: 12px;
+      padding: 16px 18px;
+    }
+    .stat-card strong { display: block; font-size: 16px; margin-bottom: 6px; }
+    .stat-card span { font-size: 13.5px; color: rgba(255,255,255,0.82); display: block; }
+
+    /* Sections */
+    section { padding: 56px 0; }
+    .section-title {
+      font-size: 25px;
+      font-weight: 800;
+      margin: 0 0 8px;
+      letter-spacing: -0.02em;
+    }
+    .section-sub {
+      color: var(--muted);
+      margin: 0 0 28px;
+      font-size: 15.5px;
+    }
+
+    /* Value Grid / Before-After */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 18px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 18px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 24px;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
+    }
+    .card-icon {
+      font-size: 26px;
+      margin-bottom: 10px;
+      display: inline-block;
+    }
+    .card h4 { margin: 0 0 8px; font-size: 18px; }
+    .card p { margin: 0; font-size: 14.5px; color: var(--muted); }
+    .compare-card.before {
+      background: #f8fafc;
+      border-style: dashed;
+    }
+    .compare-card.after {
+      background: #f0fdfa;
+      border-color: #99f6e4;
+    }
+    .compare-badge {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 12px;
+    }
+    .before .compare-badge { background: #e2e8f0; color: #334155; }
+    .after .compare-badge { background: var(--brand); color: #fff; }
+    .clean-list {
+      margin: 0;
+      padding-left: 18px;
+      font-size: 14.5px;
+      color: var(--ink);
+    }
+    .clean-list li { margin-bottom: 8px; }
+
+    /* Interactive Walkthrough Player */
+    .player-shell {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+    .player-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 18px;
+      background: #f8fafc;
+      border-bottom: 1px solid var(--line);
+    }
+    .player-controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .btn {
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--ink);
+      padding: 8px 14px;
+      border-radius: 9px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 0.15s ease;
+    }
+    .btn:hover { border-color: var(--brand); color: var(--accent); }
+    .btn-primary {
+      background: var(--brand);
+      border-color: var(--brand);
+      color: #fff;
+    }
+    .btn-primary:hover { background: var(--accent); color: #fff; }
+    .step-counter {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--muted);
+      margin-left: 4px;
+    }
+    .progress-track {
+      height: 4px;
+      background: #e2e8f0;
+      width: 100%;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 20%;
+      background: var(--brand);
+      transition: width 0.35s ease;
+    }
+    .player-tabs {
+      display: flex;
+      overflow-x: auto;
+      gap: 8px;
+      padding: 12px 18px;
+      border-bottom: 1px solid var(--line);
+      background: #fff;
+    }
+    .tab-btn {
+      flex: 0 0 auto;
+      border: 1px solid var(--line);
+      background: #f8fafc;
+      color: var(--muted);
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: var(--brand-soft);
+      border-color: var(--brand);
+      color: var(--brand-dark);
+    }
+    .player-stage {
+      display: grid;
+      grid-template-columns: 1.7fr 1fr;
+      gap: 0;
+    }
+    @media (max-width: 920px) {
+      .player-stage { grid-template-columns: 1fr; }
+    }
+    .stage-media {
+      background: #0f172a;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 420px;
+      cursor: zoom-in;
+    }
+    .stage-media img {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+    .zoom-hint {
+      position: absolute;
+      right: 12px;
+      bottom: 12px;
+      background: rgba(15, 23, 42, 0.8);
+      color: #fff;
+      font-size: 12px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      pointer-events: none;
+    }
+    .stage-info {
+      padding: 26px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      border-left: 1px solid var(--line);
+    }
+    @media (max-width: 920px) {
+      .stage-info { border-left: none; border-top: 1px solid var(--line); }
+    }
+    .stage-tag {
+      display: inline-block;
+      background: var(--brand-soft);
+      color: var(--brand-dark);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+    }
+    .stage-info h3 { margin: 0 0 10px; font-size: 20px; line-height: 1.35; }
+    .stage-info p { margin: 0 0 16px; color: var(--muted); font-size: 14.5px; }
+    .stage-bullets {
+      margin: 0;
+      padding-left: 18px;
+      color: var(--ink);
+      font-size: 14px;
+    }
+    .stage-bullets li { margin-bottom: 8px; }
+    .stage-tip {
+      margin-top: 20px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: var(--warm-bg);
+      border: 1px solid var(--warm-line);
+      font-size: 13px;
+      color: #78350f;
+    }
+
+    /* Gallery Cards (All 5 screens visible at a glance) */
+    .gallery-item {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      overflow: hidden;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
+      display: flex;
+      flex-direction: column;
+    }
+    .gallery-thumb {
+      background: #0f172a;
+      cursor: zoom-in;
+      position: relative;
+      border-bottom: 1px solid var(--line);
+    }
+    .gallery-thumb img {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+    .gallery-body {
+      padding: 18px 20px;
+    }
+    .gallery-body .step-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--accent);
+      margin-bottom: 4px;
+      display: block;
+    }
+    .gallery-body h4 { margin: 0 0 8px; font-size: 17px; }
+    .gallery-body p { margin: 0; font-size: 14px; color: var(--muted); }
+
+    /* Steps Flow */
+    .flow-steps {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 14px;
+    }
+    .flow-step {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 20px;
+    }
+    .flow-num {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: var(--brand);
+      color: #fff;
+      font-weight: 800;
+      font-size: 14px;
+      display: grid;
+      place-items: center;
+      margin-bottom: 12px;
+    }
+    .flow-step h4 { margin: 0 0 6px; font-size: 16px; }
+    .flow-step p { margin: 0; font-size: 13.5px; color: var(--muted); }
+
+    /* Code block */
+    pre {
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 16px 18px;
+      border-radius: 12px;
+      overflow-x: auto;
+      font-size: 13px;
+      margin: 14px 0 0;
+    }
+
+    /* Lightbox */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.9);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      z-index: 100;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img {
+      max-width: 96vw;
+      max-height: 92vh;
+      border-radius: 10px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+    }
+    .lightbox-close {
+      position: fixed;
+      top: 18px;
+      right: 22px;
+      background: #fff;
+      color: var(--ink);
+      border: none;
+      border-radius: 999px;
+      padding: 8px 16px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    footer {
+      border-top: 1px solid var(--line);
+      padding: 28px 0 44px;
+      color: var(--muted);
+      font-size: 13px;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav-inner">
+      <div class="logo">
+        <div class="logo-badge">V</div>
+        <span>VentureOps · AI 사업관리 비서</span>
+      </div>
+      <nav class="nav-links">
+        <a href="#what-is-it">서비스 소개</a>
+        <a href="#walkthrough">화면 시연</a>
+        <a href="#all-screens">주요 화면 모아보기</a>
+        <a href="#safety">보안과 신뢰</a>
+        <a href="#quickstart">실행 방법</a>
+      </nav>
+    </div>
+  </header>
+
+  <section class="hero">
+    <div class="container">
+      <div class="hero-badge">🔒 외부 유출 걱정 없이 내 PC에서 끝내는 사업관리 AI 비서</div>
+      <h1>사업 기획부터 서류 검토, 보고서 작성까지<br />한 화면에서 쉽고 정확하게</h1>
+      <p>
+        지원사업이나 공모전을 운영할 때 쏟아지는 공고문, 신청서, 사업계획서를 일일이 대조하느라 밤새우셨나요?
+        <strong>VentureOps</strong>는 담당자가 기획 회의를 진행하고, 신청 서류 누락을 걸러내고,
+        AI가 요약한 내용의 <strong>원본 출처까지 클릭 한 번으로 확인</strong>한 뒤 Word 보고서로 바로 뽑아주는 실무 도우미입니다.
+      </p>
+      <div class="hero-stats">
+        <div class="stat-card">
+          <strong>1. AI 전문가 회의실</strong>
+          <span>전략·예산·심사 담당 AI 3명이 공고문을 읽고 기획안을 함께 다듬어 줍니다.</span>
+        </div>
+        <div class="stat-card">
+          <strong>2. 빠진 서류 자동 체크</strong>
+          <span>신청자별로 어떤 서류를 냈고 무엇이 빠졌는지 표로 한눈에 정리합니다.</span>
+        </div>
+        <div class="stat-card">
+          <strong>3. 3단 화면 원문 대조</strong>
+          <span>AI가 뽑은 내용 옆 [원문] 버튼을 누르면 실제 서류의 해당 위치로 바로 이동합니다.</span>
+        </div>
+        <div class="stat-card">
+          <strong>4. 100% 내 PC 보관</strong>
+          <span>민감한 신청자 서류가 외부 인터넷 서버로 나가지 않고 내 컴퓨터에만 저장됩니다.</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="what-is-it">
+    <div class="container">
+      <h2 class="section-title">왜 만들었을까요? (기존 업무 vs VentureOps)</h2>
+      <p class="section-sub">
+        복잡한 개발 지식이나 코딩 없이, 평소 쓰던 공고문(PDF)과 신청서류(Word·한글·엑셀)를 올리기만 하면 바로 작동합니다.
+      </p>
+      <div class="grid-2">
+        <div class="card compare-card before">
+          <span class="compare-badge">기존 수작업 방식</span>
+          <h4>파일 수십 개를 열어두고 눈으로 일일이 대조</h4>
+          <ul class="clean-list">
+            <li>신청자마다 폴더를 열어 필수 서류가 다 들어왔는지 하나씩 확인</li>
+            <li>수십 페이지짜리 사업계획서에서 기업명·예산·아이템을 찾아 엑셀에 복사</li>
+            <li>일반 챗봇 AI를 쓰자니 신청자 개인정보가 외부로 유출될까 봐 불안함</li>
+            <li>AI가 요약해 줘도 진짜 원문에 있는 내용인지 믿을 수 없어 다시 확인</li>
+          </ul>
+        </div>
+        <div class="card compare-card after">
+          <span class="compare-badge">VentureOps 사용 후</span>
+          <h4>올리고, 확인하고, 클릭 한 번으로 보고서 완성</h4>
+          <ul class="clean-list">
+            <li>신청자별 제출 서류 완비율(예: 2/4건)과 빠진 서류를 자동으로 표시</li>
+            <li>핵심 항목을 AI가 자동 정리하고, 담당자는 최종 확인값만 입력·승인</li>
+            <li>외부 클라우드로 전송하지 않고 내 PC 안에서만 동작해 보안 걱정 없음</li>
+            <li>추출된 모든 정보에 원문 각주가 붙어 있어 클릭 즉시 근거 문장 확인</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="walkthrough" style="background: #fff; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);">
+    <div class="container">
+      <h2 class="section-title">실제 화면 시연 플레이어</h2>
+      <p class="section-sub">
+        실제 구동 중인 VentureOps 화면(『모두의 창업(2차)』 예시 데이터)입니다. <strong>▶ 자동 시연 재생</strong>을 누르거나 위 탭을 눌러 5가지 핵심 화면을 살펴보세요.
+      </p>
+
+      <div class="player-shell">
+        <div class="player-toolbar">
+          <div class="player-controls">
+            <button id="playToggleBtn" class="btn btn-primary">▶ 자동 시연 재생</button>
+            <button id="prevBtn" class="btn">← 이전</button>
+            <button id="nextBtn" class="btn">다음 →</button>
+            <span id="stepCounter" class="step-counter">1 / 5</span>
+          </div>
+          <span style="font-size: 13px; color: var(--muted);">화면 이미지를 클릭하면 크게 확대됩니다</span>
+        </div>
+        <div class="progress-track">
+          <div id="progressFill" class="progress-fill"></div>
+        </div>
+        <div id="playerTabs" class="player-tabs"></div>
+
+        <div class="player-stage">
+          <div id="stageMedia" class="stage-media" title="클릭하여 확대">
+            <img id="stageImg" src="assets/05-dashboard.png" alt="VentureOps 시연 화면" />
+            <div class="zoom-hint">🔍 클릭하여 확대</div>
+          </div>
+          <div class="stage-info">
+            <div>
+              <span id="stageTag" class="stage-tag">STEP 01</span>
+              <h3 id="stageTitle"></h3>
+              <p id="stageDesc"></p>
+              <ul id="stageBullets" class="stage-bullets"></ul>
+            </div>
+            <div id="stageTip" class="stage-tip"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="all-screens">
+    <div class="container">
+      <h2 class="section-title">서비스 주요 화면 한눈에 보기</h2>
+      <p class="section-sub">각 화면을 클릭하면 원본 크기로 자세히 볼 수 있습니다.</p>
+      <div class="grid-2" id="galleryGrid"></div>
+    </div>
+  </section>
+
+  <section id="how-it-works" style="background: #fff; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);">
+    <div class="container">
+      <h2 class="section-title">담당자 업무 흐름 5단계</h2>
+      <p class="section-sub">실무자가 실제로 사용하는 순서 그대로 설계되었습니다.</p>
+      <div class="flow-steps">
+        <div class="flow-step">
+          <div class="flow-num">1</div>
+          <h4>사업 등록 & 공고 올리기</h4>
+          <p>새 사업을 만들고 모집 공고문이나 운영 지침 파일을 등록합니다.</p>
+        </div>
+        <div class="flow-step">
+          <div class="flow-num">2</div>
+          <h4>검토 기준 정하기</h4>
+          <p>필수로 받아야 할 서류 목록과 뽑아낼 항목(기업명, 예산 등)을 지정합니다.</p>
+        </div>
+        <div class="flow-step">
+          <div class="flow-num">3</div>
+          <h4>신청 서류 접수</h4>
+          <p>신청자별 접수번호를 기준으로 제출된 서류 파일들을 업로드합니다.</p>
+        </div>
+        <div class="flow-step">
+          <div class="flow-num">4</div>
+          <h4>AI 검토 & 3단 원문 대조</h4>
+          <p>AI가 서류를 읽고 정리하면, 담당자가 원문 근거를 눌러 확인하고 승인합니다.</p>
+        </div>
+        <div class="flow-step">
+          <div class="flow-num">5</div>
+          <h4>Word 보고서 저장</h4>
+          <p>검토가 끝난 내용을 편집 가능한 Word(.docx) 요약표나 기획안으로 저장합니다.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="safety">
+    <div class="container">
+      <h2 class="section-title">왜 믿고 쓸 수 있나요?</h2>
+      <p class="section-sub">공공·지원사업 실무에서 가장 중요한 보안과 정확성을 우선으로 설계했습니다.</p>
+      <div class="grid-3">
+        <div class="card">
+          <span class="card-icon">🛡️</span>
+          <h4>외부 유출 없는 내 PC 실행</h4>
+          <p>모든 파일과 검토 기록은 외부 인터넷 서버가 아닌 담당자의 컴퓨터 폴더 안에서만 처리·보관됩니다.</p>
+        </div>
+        <div class="card">
+          <span class="card-icon">📌</span>
+          <h4>거짓말(환각) 방지 원문 검증</h4>
+          <p>AI가 답을 지어내지 못하도록, 추출한 정보마다 실제 문서의 몇 페이지·몇 번째 문단인지 근거를 연결합니다.</p>
+        </div>
+        <div class="card">
+          <span class="card-icon">📝</span>
+          <h4>원본 보존 및 수정 이력</h4>
+          <p>처음 올린 원본 서류는 절대 훼손되지 않으며, 누가 언제 어떤 기준으로 승인했는지 기록이 남습니다.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="quickstart" style="padding-top: 8px;">
+    <div class="container">
+      <div class="card">
+        <h4>내 컴퓨터에서 직접 실행해 보기</h4>
+        <p>프로그램이 설치된 폴더에서 아래 명령을 실행한 뒤, 인터넷 브라우저(크롬 등) 주소창에 <strong>http://127.0.0.1:8000</strong>을 입력하면 바로 시작됩니다.</p>
+        <pre>./start.sh
+# 또는
+python run.py</pre>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <div class="container">
+      VentureOps · 비개발자도 바로 이해할 수 있는 로컬 사업관리 AI 비서 안내 페이지
+    </div>
+  </footer>
+
+  <div id="lightbox" class="lightbox">
+    <button id="lightboxClose" class="lightbox-close">✕ 닫기</button>
+    <img id="lightboxImg" src="" alt="확대 화면" />
+  </div>
+
+  <script>
+    const STEPS = [
+      {
+        tab: "01 총괄 대시보드",
+        tag: "STEP 01 · 한눈에 보는 사업 현황",
+        title: "사업 총괄 대시보드",
+        img: "assets/05-dashboard.png",
+        desc: "현재 운영 중인 사업의 기획 상태, 신청자 접수 수, 서류 검토 대기 건수, 그리고 내 PC 백업 폴더 연결 상태를 첫 화면에서 바로 확인합니다.",
+        bullets: [
+          "회의실·서류대조·전체 문서검색함으로 바로 이동하는 큰 메뉴 카드",
+          "로컬 PC 보관 폴더와 연동되어 등록한 공고·서류 원본을 자동 백업",
+          "큰 사업 아래 세부 트랙(예: 1차/2차 트랙)을 나누어 체계적으로 관리"
+        ],
+        tip: "💡 비유하자면: 사업 담당자의 책상 위 '종합 상황판' 역할을 하는 첫 화면입니다."
+      },
+      {
+        tab: "02 AI 전문가 회의실",
+        tag: "STEP 02 · 기획안 다듬기",
+        title: "AI 전문 에이전트 회의실 (기획 심의 & 모의 인터뷰)",
+        img: "assets/01-chamber.png",
+        desc: "공고문이나 지침 문서를 올리면 전략 기획관, 예산·행정 심의관, 평가지표 설계관 3명의 AI가 서로 의견을 주고받으며 사업 기획을 점검해 줍니다.",
+        bullets: [
+          "기획 심의부터 가상의 지원자 인터뷰(FGI), 성과 토의까지 한곳에서 진행",
+          "토론이 길어지거나 방향을 바꾸고 싶을 때 담당자가 직접 의견 입력 가능",
+          "토론이 끝나면 바로 수정 가능한 Word(.docx) 기획안·보고서로 저장"
+        ],
+        tip: "💡 비유하자면: 혼자 고민하던 사업 기획을 3명의 분야별 자문위원과 함께 회의하는 공간입니다."
+      },
+      {
+        tab: "03 서류접수 현황표",
+        tag: "STEP 03 · 빠진 서류 자동 확인",
+        title: "신청 서류 접수 및 필수요건 대조 현황",
+        img: "assets/02-runs-intake.png",
+        desc: "신청자별로 낸 서류(개인정보동의서, 사업자등록증, 신청서, 사업계획서 등)를 모아 필수 서류가 다 들어왔는지 표로 정리해 줍니다.",
+        bullets: [
+          "빠진 서류가 무엇인지(예: 완비 2/4건, 사업계획서 미비 등) 자동으로 표시",
+          "AI 검토 버튼을 누르면 제출 서류에서 핵심 정보를 미리 뽑아 정리",
+          "검토가 끝난 신청자는 바로 옆 '대조' 버튼으로 3단 확인 화면 이동"
+        ],
+        tip: "💡 비유하자면: 수십 명의 신청 서류를 책상 위에 펼쳐놓고 체크리스트에 형광펜을 칠해주는 화면입니다."
+      },
+      {
+        tab: "04 3단 서류 대조",
+        tag: "STEP 04 · 원문 근거 1:1 확인",
+        title: "서류대조 및 사실 확인 (3단 작업 화면)",
+        img: "assets/03-runs-3pane.png",
+        desc: "왼쪽에는 '원본 서류', 가운데에는 'AI가 뽑은 핵심 요약표', 오른쪽에는 '질문할 수 있는 AI 비서'를 나란히 배치해 틀릴 틈이 없게 만들었습니다.",
+        bullets: [
+          "가운데 요약표에서 [원문] 버튼을 누르면 왼쪽 원본 서류의 해당 문장으로 즉시 이동",
+          "담당자가 최종 확인값을 입력한 뒤 검토 완료(승인) 또는 반려 처리",
+          "심사위원에게 전달할 '심사용 1페이지 요약표'를 Word 파일로 바로 출력"
+        ],
+        tip: "💡 비유하자면: 왼쪽에 신청서 원본을 펴두고, 가운데 요약표를 보며 빨간 펜으로 검수하는 작업대입니다."
+      },
+      {
+        tab: "05 전체 문서검색함",
+        tag: "STEP 05 · 규정·서류 통합 검색",
+        title: "전체 문서검색함 (규정·공고문·신청서 실시간 검색)",
+        img: "assets/04-search.png",
+        desc: "등록해 둔 공고문, 운영 지침, 신청 서류 전체에서 궁금한 단어를 검색하거나 추천 태그(#지원규모, #자부담 등)를 눌러 관련 문장을 즉시 찾습니다.",
+        bullets: [
+          "검색된 문장을 클릭하면 오른쪽에서 실제 원본 파일의 앞뒤 맥락을 바로 확인",
+          "필요하면 원본 파일을 그대로 내 컴퓨터로 다운로드 가능",
+          "오른쪽 AI 비서에게 '이 조건에 해당하는지' 바로 질문하고 출처와 함께 답변 확인"
+        ],
+        tip: "💡 비유하자면: 두꺼운 규정집과 신청서 묶음에서 원하는 조항만 1초 만에 찾아주는 스마트 색인입니다."
+      }
+    ];
+
+    let current = 0;
+    let timer = null;
+
+    const tabsEl = document.getElementById("playerTabs");
+    const stageImg = document.getElementById("stageImg");
+    const stageTag = document.getElementById("stageTag");
+    const stageTitle = document.getElementById("stageTitle");
+    const stageDesc = document.getElementById("stageDesc");
+    const stageBullets = document.getElementById("stageBullets");
+    const stageTip = document.getElementById("stageTip");
+    const stepCounter = document.getElementById("stepCounter");
+    const progressFill = document.getElementById("progressFill");
+    const playToggleBtn = document.getElementById("playToggleBtn");
+
+    function renderTabs() {
+      tabsEl.innerHTML = STEPS.map((s, idx) =>
+        `<button class="tab-btn ${idx === current ? "active" : ""}" data-idx="${idx}">${s.tab}</button>`
+      ).join("");
+      tabsEl.querySelectorAll(".tab-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          stopAutoPlay();
+          goTo(Number(btn.dataset.idx));
+        });
+      });
+    }
+
+    function goTo(idx) {
+      current = (idx + STEPS.length) % STEPS.length;
+      const step = STEPS[current];
+      stageImg.src = step.img;
+      stageImg.alt = step.title;
+      stageTag.textContent = step.tag;
+      stageTitle.textContent = step.title;
+      stageDesc.textContent = step.desc;
+      stageBullets.innerHTML = step.bullets.map(b => `<li>${b}</li>`).join("");
+      stageTip.textContent = step.tip;
+      stepCounter.textContent = `${current + 1} / ${STEPS.length}`;
+      progressFill.style.width = `${((current + 1) / STEPS.length) * 100}%`;
+      renderTabs();
+    }
+
+    function startAutoPlay() {
+      if (timer) return;
+      playToggleBtn.textContent = "⏸ 일시정지";
+      timer = setInterval(() => goTo(current + 1), 4500);
+    }
+
+    function stopAutoPlay() {
+      if (!timer) return;
+      clearInterval(timer);
+      timer = null;
+      playToggleBtn.textContent = "▶ 자동 시연 재생";
+    }
+
+    playToggleBtn.addEventListener("click", () => {
+      if (timer) stopAutoPlay();
+      else startAutoPlay();
+    });
+    document.getElementById("prevBtn").addEventListener("click", () => {
+      stopAutoPlay();
+      goTo(current - 1);
+    });
+    document.getElementById("nextBtn").addEventListener("click", () => {
+      stopAutoPlay();
+      goTo(current + 1);
+    });
+
+    // Gallery render
+    const galleryGrid = document.getElementById("galleryGrid");
+    galleryGrid.innerHTML = STEPS.map((s, idx) => `
+      <div class="gallery-item">
+        <div class="gallery-thumb" data-idx="${idx}" title="클릭하여 확대">
+          <img src="${s.img}" alt="${s.title}" />
+        </div>
+        <div class="gallery-body">
+          <span class="step-label">${s.tag}</span>
+          <h4>${s.title}</h4>
+          <p>${s.desc}</p>
+        </div>
+      </div>
+    `).join("");
+
+    // Lightbox
+    const lightbox = document.getElementById("lightbox");
+    const lightboxImg = document.getElementById("lightboxImg");
+    function openLightbox(src) {
+      stopAutoPlay();
+      lightboxImg.src = src;
+      lightbox.classList.add("open");
+    }
+    document.getElementById("stageMedia").addEventListener("click", () => {
+      openLightbox(STEPS[current].img);
+    });
+    galleryGrid.querySelectorAll(".gallery-thumb").forEach(el => {
+      el.addEventListener("click", () => {
+        openLightbox(STEPS[Number(el.dataset.idx)].img);
+      });
+    });
+    document.getElementById("lightboxClose").addEventListener("click", () => {
+      lightbox.classList.remove("open");
+    });
+    lightbox.addEventListener("click", (e) => {
+      if (e.target === lightbox) lightbox.classList.remove("open");
+    });
+
+    goTo(0);
+  </script>
+</body>
+</html>

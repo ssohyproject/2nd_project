@@ -263,8 +263,9 @@ function renderApplicantMatrix(d) {
                 <td>
                   <div class="row" style="gap: 4px; flex-wrap: wrap;">
                     ${appDocs.map(doc => `
-                      <span class="badge" title="파일명: ${esc(doc.name)} (${date(doc.created_at)})" style="font-size: 11px; padding: 2px 7px;">
-                        📄 ${esc(doc.category)} <span style="opacity:0.7;">v${doc.version}</span>
+                      <span class="badge" title="파일명: ${esc(doc.name)} (${date(doc.created_at)})" style="font-size: 11px; padding: 2px 6px; display: inline-flex; align-items: center; gap: 4px;">
+                        <span>📄 ${esc(doc.category)} <span style="opacity:0.7;">v${doc.version}</span></span>
+                        <button type="button" class="btn-delete-single-doc" data-doc-id="${esc(doc.id)}" data-doc-name="${esc(doc.name)}" data-applicant="${esc(app)}" title="이 서류('${esc(doc.name)}') 삭제" style="background:none; border:none; color:#ef4444; font-weight:bold; cursor:pointer; padding:0 2px; font-size:11px; line-height:1;">✕</button>
                       </span>
                     `).join('')}
                   </div>
@@ -273,18 +274,24 @@ function renderApplicantMatrix(d) {
                 <td>${checkBadgeHtml}</td>
                 <td>${fieldsSummaryHtml}</td>
                 <td style="text-align: right;">
-                  <div class="row" style="gap: 6px; justify-content: flex-end;">
-                    <button type="button" class="primary btn-run-ai" data-applicant="${esc(app)}" style="padding: 5px 10px; font-size: 12px; display: inline-flex; align-items: center; gap: 4px;">
-                      ${run ? '🔄 AI 재검토' : '⚡ AI 검토 실행'}
+                  <div class="row" style="gap: 5px; justify-content: flex-end; flex-wrap: wrap;">
+                    <button type="button" class="primary btn-run-ai" data-applicant="${esc(app)}" style="padding: 5px 9px; font-size: 12px; display: inline-flex; align-items: center; gap: 4px;">
+                      ${run ? '🔄 AI 재검토' : '⚡ AI 검토'}
                     </button>
-                    <button type="button" class="ghost btn-add-doc" data-applicant="${esc(app)}" style="padding: 5px 10px; font-size: 12px; border: 1px solid var(--border);">
-                      📄 서류 추가
+                    <button type="button" class="ghost btn-manage-docs" data-applicant="${esc(app)}" style="padding: 5px 8px; font-size: 12px; border: 1px solid var(--border); display: inline-flex; align-items: center; gap: 4px;" title="서류 목록 확인 및 관리">
+                      📁 서류 관리
+                    </button>
+                    <button type="button" class="ghost btn-add-doc" data-applicant="${esc(app)}" style="padding: 5px 8px; font-size: 12px; border: 1px solid var(--border);" title="새 서류 추가">
+                      ＋추가
                     </button>
                     ${run ? `
-                      <a href="/runs?p=${encodeURIComponent(d.project.id)}&runId=${encodeURIComponent(run.id)}" class="button ghost" style="padding: 5px 10px; font-size: 12px; border: 1px solid var(--teal); color: var(--teal); text-decoration: none;">
-                        🔍 원문 대조
+                      <a href="/runs?p=${encodeURIComponent(d.project.id)}&runId=${encodeURIComponent(run.id)}" class="button ghost" style="padding: 5px 8px; font-size: 12px; border: 1px solid var(--teal); color: var(--teal); text-decoration: none;">
+                        🔍 대조
                       </a>
                     ` : ''}
+                    <button type="button" class="ghost btn-delete-applicant" data-applicant="${esc(app)}" data-doc-count="${appDocs.length}" style="padding: 5px 8px; font-size: 12px; border: 1px solid #fca5a5; color: #dc2626;" title="참여자 및 제출서류 전체 삭제">
+                      🗑️ 삭제
+                    </button>
                   </div>
                 </td>
               </tr>
@@ -486,7 +493,7 @@ function renderDocumentTable(docs) {
   `;
 }
 
-async function deleteDocumentConfirm(docId, docName) {
+async function deleteDocumentConfirm(docId, docName, onDone) {
   confirmDialog({
     title: '문서 삭제 확인',
     message: `정말 문서 <b>${esc(docName)}</b> 파일을 삭제하시겠습니까?<br>삭제 시 원본 파일 및 추출 텍스트, 관련 청크가 안전하게 정리됩니다.`,
@@ -495,7 +502,125 @@ async function deleteDocumentConfirm(docId, docName) {
     onConfirm: async () => {
       await del(`/api/projects/${state.p}/documents/${docId}`);
       toast(`문서 '${docName}'가 삭제되었습니다.`);
-      window.location.reload();
+      if (typeof onDone === 'function') {
+        await onDone();
+      } else {
+        window.location.reload();
+      }
     }
   });
 }
+window.deleteDocumentConfirm = deleteDocumentConfirm;
+
+async function deleteApplicantConfirm(applicantName, onDone) {
+  const docs = (state.data?.documents || []).filter(x => (x.applicant || '').trim() === applicantName.trim());
+  confirmDialog({
+    title: '참여자 및 서류 삭제 확인',
+    message: `
+      정말 참여자 <b>'${esc(applicantName)}'</b>의 모든 정보와 제출 서류(총 <b>${docs.length}건</b>), AI 검토 내역을 영구 삭제하시겠습니까?
+      <br><br>
+      <div style="font-size: 12px; color: var(--muted); background: #fef2f2; padding: 8px 12px; border-radius: 6px; border: 1px solid #fecaca;">
+        ⚠️ 삭제 시 제출된 원본 파일과 사실 대조 기록 및 심사표가 완전히 제거되며 복구할 수 없습니다.
+      </div>
+    `,
+    okText: '네, 참여자 정보 전체 삭제',
+    danger: true,
+    onConfirm: async () => {
+      await del(`/api/projects/${state.p}/applicants/${encodeURIComponent(applicantName)}`);
+      toast(`참여자 '${applicantName}' 및 관련 서류가 모두 삭제되었습니다.`);
+      if (typeof onDone === 'function') {
+        await onDone();
+      } else {
+        state.data = await get(`/api/projects/${state.p}/overview`);
+        if (typeof renderRunsWorkspace === 'function') renderRunsWorkspace();
+        else if (typeof renderApplicantsWorkspace === 'function') renderApplicantsWorkspace();
+        else window.location.reload();
+      }
+    }
+  });
+}
+window.deleteApplicantConfirm = deleteApplicantConfirm;
+
+function openApplicantDocsModal(applicantName, onUpdated) {
+  const docs = (state.data?.documents || []).filter(x => (x.applicant || '').trim() === applicantName.trim());
+  dialog(`
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+      <div>
+        <h2 style="margin: 0;">'${esc(applicantName)}' 제출 서류 관리</h2>
+        <small class="muted">총 ${docs.length}개 서류가 접수되어 있습니다. 원본 다운로드 및 개별 삭제가 가능합니다.</small>
+      </div>
+      <button type="button" class="primary" id="modalAddDocBtn" style="padding: 6px 12px; font-size: 12px;">＋ 새 서류 추가</button>
+    </div>
+
+    ${!docs.length ? empty('제출된 서류가 없습니다.', '우측 상단의 추가 버튼을 눌러 서류를 등록하세요.') : `
+      <div class="table-wrap" style="max-height: 380px; overflow-y: auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>문서 구분</th>
+              <th>파일명 / 버전</th>
+              <th>파싱 상태</th>
+              <th>등록일시</th>
+              <th style="text-align: right;">관리</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${docs.map(doc => `
+              <tr>
+                <td><b>${esc(doc.category)}</b></td>
+                <td>
+                  <span style="word-break: break-all;">${esc(doc.name)}</span>
+                  <span class="badge" style="font-size: 10px; margin-left: 4px;">v${doc.version}</span>
+                </td>
+                <td>
+                  ${badge(doc.parse_status === 'ready' ? '파싱 완료' : (doc.parse_status === 'failed' ? '실패' : '처리 중'), doc.parse_status === 'ready' ? 'good' : 'warn')}
+                </td>
+                <td><small class="muted">${date(doc.created_at)}</small></td>
+                <td style="text-align: right;">
+                  <div class="row" style="gap: 4px; justify-content: flex-end;">
+                    <a href="/api/projects/${state.p}/documents/${doc.id}/raw" download class="button ghost" style="padding: 3px 8px; font-size: 11px; border: 1px solid var(--border);">원본</a>
+                    <button type="button" class="ghost modal-del-doc-btn" data-doc-id="${esc(doc.id)}" data-doc-name="${esc(doc.name)}" style="padding: 3px 8px; font-size: 11px; border: 1px solid #fca5a5; color: #dc2626;">삭제</button>
+                  </div>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    `}
+
+    <div class="row" style="justify-content: space-between; align-items: center; margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--border);">
+      <button type="button" id="modalDeleteAllAppBtn" class="ghost" style="color: #dc2626; border: 1px solid #fca5a5; font-size: 12px; padding: 6px 12px;">
+        🗑️ 참여자 '${esc(applicantName)}' 전체 삭제
+      </button>
+      <button type="button" data-action="close" class="primary" style="padding: 6px 16px;">닫기</button>
+    </div>
+  `);
+
+  $('#modalAddDocBtn')?.addEventListener('click', () => {
+    $('#modal')?.close();
+    if (typeof openAddDocModal === 'function') {
+      openAddDocModal(applicantName);
+    } else {
+      openUploadDocModal(true, applicantName);
+    }
+  });
+
+  $('#modalDeleteAllAppBtn')?.addEventListener('click', () => {
+    $('#modal')?.close();
+    deleteApplicantConfirm(applicantName, onUpdated);
+  });
+
+  $$('.modal-del-doc-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const docId = btn.getAttribute('data-doc-id');
+      const docName = btn.getAttribute('data-doc-name');
+      deleteDocumentConfirm(docId, docName, async () => {
+        state.data = await get(`/api/projects/${state.p}/overview`);
+        if (typeof onUpdated === 'function') await onUpdated();
+        openApplicantDocsModal(applicantName, onUpdated);
+      });
+    });
+  });
+}
+window.openApplicantDocsModal = openApplicantDocsModal;

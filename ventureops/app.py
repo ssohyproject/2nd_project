@@ -343,8 +343,16 @@ def overview(p:str):
     proj=require('project',p)
     docs=s.rows('document',p); runs=[]
     for r in s.rows('run',p):
-        try: valid_run(p,r['id']); runs.append(r)
-        except HTTPException: runs.append({k:r[k] for k in ('id','created_at','status','mode')}|{'restricted':True})
+        try:
+            valid_run(p,r['id'])
+            runs.append(r)
+        except HTTPException as e:
+            if e.status_code == 403:
+                # 열람 권한이 회수된 문서를 포함한 검토 작업
+                runs.append({k:r[k] for k in ('id','created_at','status','mode','applicant') if k in r} | {'restricted': True})
+            else:
+                # 서류 원본이 영구 삭제되어 검증 불가능한 고아 run은 DB에서 자동 정리
+                s.delete('run', r['id'])
     safe_docs=[{k:v for k,v in d.items() if k not in ('path',)} if d['allowed'] else {k:d[k] for k in ('id','document_id','version','allowed','created_at')} for d in docs]
     
     # Subprojects summary if main project
@@ -441,6 +449,10 @@ def delete_document(p: str, id: str):
     for ev in s.rows('evidence', p):
         if ev.get('version_id') == id:
             s.delete('evidence', ev['id'])
+    # 연관 검토 작업(run) 정리 (해당 문서가 input_versions에 포함된 작업)
+    for r in s.rows('run', p):
+        if id in r.get('input_versions', []):
+            s.delete('run', r['id'])
     # 로컬 저장소 원본 파일 삭제
     path = s.ROOT / 'files' / id
     try:
@@ -451,6 +463,41 @@ def delete_document(p: str, id: str):
     s.delete('document', id)
     s.audit(p, f"문서 삭제 ('{d['name']}')", id)
     return {'ok': True, 'id': id}
+
+@app.delete('/api/projects/{p}/applicants/{applicant}')
+@app.post('/api/projects/{p}/applicants/{applicant}/delete')
+def delete_applicant(p: str, applicant: str):
+    from urllib.parse import unquote
+    applicant_name = unquote(applicant).strip()
+    require('project', p)
+    # 해당 신청자의 모든 문서 조회
+    docs = [d for d in s.rows('document', p) if (d.get('applicant') or '').strip() == applicant_name]
+    deleted_docs_count = len(docs)
+    for d in docs:
+        doc_id = d['id']
+        for ev in s.rows('evidence', p):
+            if ev.get('version_id') == doc_id:
+                s.delete('evidence', ev['id'])
+        path = s.ROOT / 'files' / doc_id
+        try:
+            path.unlink(missing_ok=True)
+        except Exception:
+            pass
+        s.delete('document', doc_id)
+
+    # 해당 신청자의 모든 AI 검토(run) 정리
+    runs = [r for r in s.rows('run', p) if (r.get('applicant') or '').strip() == applicant_name]
+    deleted_runs_count = len(runs)
+    for r in runs:
+        s.delete('run', r['id'])
+
+    s.audit(p, f"참여자 일괄 삭제 ('{applicant_name}': 서류 {deleted_docs_count}건, AI검토 {deleted_runs_count}건)", applicant_name)
+    return {
+        'ok': True,
+        'applicant': applicant_name,
+        'deleted_documents': deleted_docs_count,
+        'deleted_runs': deleted_runs_count
+    }
 
 @app.post('/api/projects/{p}/criteria/auto-extract')
 def auto_extract_criteria(p: str):

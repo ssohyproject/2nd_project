@@ -76,10 +76,48 @@ function renderApplicantsPage() {
     openBatchAIReviewModal(unreviewedApplicants);
   });
 
-  // 테이블 내 버튼 이벤트 위임 (서류 추가 & AI 검토 실행)
+  // 테이블 내 버튼 이벤트 위임 (서류 추가/삭제, 참여자 관리/삭제, AI 검토 실행)
   const container = $('#applicantMatrixContainer');
   if (container) {
     container.addEventListener('click', async (e) => {
+      // 1) 개별 서류 삭제 (✕ 버튼)
+      const delDocBtn = e.target.closest('.btn-delete-single-doc');
+      if (delDocBtn) {
+        e.stopPropagation();
+        const docId = delDocBtn.getAttribute('data-doc-id');
+        const docName = delDocBtn.getAttribute('data-doc-name');
+        deleteDocumentConfirm(docId, docName, async () => {
+          state.data = await get(`/api/projects/${state.p}/overview`);
+          renderApplicantsPage();
+        });
+        return;
+      }
+
+      // 2) 참여자 및 제출 서류 전체 삭제 (🗑️ 삭제 버튼)
+      const delAppBtn = e.target.closest('.btn-delete-applicant');
+      if (delAppBtn) {
+        e.stopPropagation();
+        const app = delAppBtn.getAttribute('data-applicant');
+        deleteApplicantConfirm(app, async () => {
+          state.data = await get(`/api/projects/${state.p}/overview`);
+          renderApplicantsPage();
+        });
+        return;
+      }
+
+      // 3) 참여자 서류 목록 관리 팝업 (📁 서류 관리)
+      const manageBtn = e.target.closest('.btn-manage-docs');
+      if (manageBtn) {
+        e.stopPropagation();
+        const app = manageBtn.getAttribute('data-applicant');
+        openApplicantDocsModal(app, async () => {
+          state.data = await get(`/api/projects/${state.p}/overview`);
+          renderApplicantsPage();
+        });
+        return;
+      }
+
+      // 4) 서류 추가
       const addBtn = e.target.closest('.btn-add-doc');
       if (addBtn) {
         const app = addBtn.getAttribute('data-applicant');
@@ -87,6 +125,7 @@ function renderApplicantsPage() {
         return;
       }
 
+      // 5) AI 검토 실행
       const runBtn = e.target.closest('.btn-run-ai');
       if (runBtn) {
         const app = runBtn.getAttribute('data-applicant');

@@ -30,7 +30,7 @@ async function renderRunsWorkspace() {
     return;
   }
 
-  const runs = d.runs || [];
+  const runs = (d.runs || []).filter(r => r && !r.restricted);
   const docs = (d.documents || []).filter(x => x.allowed && x.applicant);
   const applicants = [...new Set(docs.map(x => x.applicant))];
   const urlParams = new URLSearchParams(window.location.search);
@@ -38,32 +38,62 @@ async function renderRunsWorkspace() {
   const targetApplicant = urlParams.get('applicant');
   const tabParam = urlParams.get('tab');
 
-  // 탭 상태 결정: URL 파라미터 우선 -> runId가 있으면 3pane -> 검토 내역이 있으면 3pane, 없으면 intake
+  // 유효한 신청자 목록 (서류 등록 신청자 + 검토 run의 유효 applicant) 고유화
+  const validApplicants = [...new Set([
+    ...applicants,
+    ...runs.map(r => r.applicant).filter(Boolean)
+  ])].sort();
+
+  // 각 신청자별 최신 유효 run 및 전체 검토 이력 매핑
+  const applicantRunMap = {};
+  validApplicants.forEach(app => {
+    const appRuns = runs.filter(r => r.applicant === app);
+    appRuns.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+    applicantRunMap[app] = {
+      latestRun: appRuns[0] || null,
+      allRuns: appRuns
+    };
+  });
+
+  // 탭 상태 결정: URL 파라미터 우선 -> runId/applicant가 있으면 3pane -> 검토 내역이 있으면 3pane, 없으면 intake
   if (tabParam === 'intake' || tabParam === 'matrix') {
     currentRunsTab = 'intake';
-  } else if (tabParam === '3pane' || tabParam === 'grounding' || targetRunId) {
+  } else if (tabParam === '3pane' || tabParam === 'grounding' || targetRunId || targetApplicant) {
     currentRunsTab = '3pane';
   } else {
     currentRunsTab = runs.length > 0 ? '3pane' : 'intake';
   }
 
+  // 선택된 신청자 및 검토 run 결정
+  let selectedApplicant = targetApplicant;
   let selectedRun = null;
-  if (targetRunId) {
-    selectedRun = runs.find(x => x.id === targetRunId);
-  }
-  if (!selectedRun && targetApplicant) {
-    selectedRun = runs.find(x => x.applicant === targetApplicant);
-  }
-  if (!selectedRun && runs.length > 0) {
-    selectedRun = runs[0];
-  }
-  state.selectedRun = selectedRun ? selectedRun.id : null;
 
-  // 현재 검토에 포함된 문서들
+  if (targetRunId) {
+    selectedRun = runs.find(x => x.id === targetRunId && x.applicant);
+    if (selectedRun) selectedApplicant = selectedRun.applicant;
+  }
+
+  if (!selectedApplicant && validApplicants.length > 0) {
+    selectedApplicant = validApplicants[0];
+  }
+
+  if (selectedApplicant && !selectedRun) {
+    selectedRun = applicantRunMap[selectedApplicant]?.latestRun || null;
+  }
+
+  if (!selectedRun && runs.length > 0) {
+    selectedRun = runs.find(r => r.applicant) || runs[0];
+    if (selectedRun?.applicant) selectedApplicant = selectedRun.applicant;
+  }
+
+  state.selectedRun = selectedRun ? selectedRun.id : null;
+  state.selectedApplicant = selectedApplicant || null;
+
+  // 현재 검토/신청자에 포함된 문서들
   const allDocs = (d.documents || []).filter(x => x.allowed);
-  const applicantDocs = selectedRun 
-    ? allDocs.filter(x => x.applicant === selectedRun.applicant || !x.applicant)
-    : allDocs;
+  const applicantDocs = selectedApplicant 
+    ? allDocs.filter(x => x.applicant === selectedApplicant || !x.applicant)
+    : (selectedRun ? allDocs.filter(x => x.applicant === selectedRun.applicant || !x.applicant) : allDocs);
 
   if (!activeDocId && applicantDocs.length > 0) {
     activeDocId = applicantDocs[0].id;
@@ -164,10 +194,48 @@ async function renderRunsWorkspace() {
       openBatchAIReviewModal(unreviewedApplicants);
     });
 
-    // 테이블 내 버튼 이벤트 위임 (서류 추가 & AI 검토 실행 & 원문 대조 점프)
+    // 테이블 내 버튼 이벤트 위임 (서류 추가/삭제, 참여자 관리/삭제, AI 검토 실행, 원문 대조 점프)
     const container = $('#applicantMatrixContainer');
     if (container) {
       container.addEventListener('click', async (e) => {
+        // 1) 개별 서류 삭제 (✕ 버튼)
+        const delDocBtn = e.target.closest('.btn-delete-single-doc');
+        if (delDocBtn) {
+          e.stopPropagation();
+          const docId = delDocBtn.getAttribute('data-doc-id');
+          const docName = delDocBtn.getAttribute('data-doc-name');
+          deleteDocumentConfirm(docId, docName, async () => {
+            state.data = await get(`/api/projects/${state.p}/overview`);
+            renderRunsWorkspace();
+          });
+          return;
+        }
+
+        // 2) 참여자 및 제출 서류 전체 삭제 (🗑️ 삭제 버튼)
+        const delAppBtn = e.target.closest('.btn-delete-applicant');
+        if (delAppBtn) {
+          e.stopPropagation();
+          const app = delAppBtn.getAttribute('data-applicant');
+          deleteApplicantConfirm(app, async () => {
+            state.data = await get(`/api/projects/${state.p}/overview`);
+            renderRunsWorkspace();
+          });
+          return;
+        }
+
+        // 3) 참여자 서류 목록 관리 팝업 (📁 서류 관리)
+        const manageBtn = e.target.closest('.btn-manage-docs');
+        if (manageBtn) {
+          e.stopPropagation();
+          const app = manageBtn.getAttribute('data-applicant');
+          openApplicantDocsModal(app, async () => {
+            state.data = await get(`/api/projects/${state.p}/overview`);
+            renderRunsWorkspace();
+          });
+          return;
+        }
+
+        // 4) 서류 추가
         const addBtn = e.target.closest('.btn-add-doc');
         if (addBtn) {
           const app = addBtn.getAttribute('data-applicant');
@@ -175,6 +243,7 @@ async function renderRunsWorkspace() {
           return;
         }
 
+        // 5) AI 검토 실행
         const runBtn = e.target.closest('.btn-run-ai');
         if (runBtn) {
           const app = runBtn.getAttribute('data-applicant');
@@ -182,6 +251,7 @@ async function renderRunsWorkspace() {
           return;
         }
 
+        // 6) 원문 대조 이동
         const viewBtn = e.target.closest('a[href*="/runs"]');
         if (viewBtn) {
           e.preventDefault();
@@ -214,21 +284,54 @@ async function renderRunsWorkspace() {
     <!-- 상단 신청자/작업 선택 바 -->
     <div class="card" style="padding: 12px 18px; margin-bottom: 14px; background: #f8fafc;">
       <div class="row" style="justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
-        <div class="row" style="gap: 10px; align-items: center;">
+        <div class="row" style="gap: 10px; align-items: center; flex-wrap: wrap;">
           <strong style="font-size: 13px; color: var(--navy); white-space: nowrap;">검토 대상 신청자:</strong>
           <select id="runSelector" style="padding: 6px 12px; font-weight: 600; border-radius: 6px; border: 1px solid var(--border);">
-            ${runs.length > 0 ? runs.map(r => `
-              <option value="${r.id}" ${r.id === selectedRun?.id ? 'selected' : ''}>
-                [${r.status === 'approved' ? '승인' : r.status === 'rejected' ? '반려' : '대조 대기'}] ${esc(r.applicant)} (${r.mode} · v${r.criteria?.version || 1})
-              </option>
-            `).join('') : '<option value="">진행된 검토 작업 없음</option>'}
+            ${validApplicants.length > 0 ? validApplicants.map(app => {
+              const info = applicantRunMap[app];
+              const r = info?.latestRun;
+              const isSelected = (selectedApplicant === app);
+              if (r) {
+                const statusLabel = r.status === 'approved' ? '승인' : r.status === 'rejected' ? '반려' : '대조 대기';
+                const countBadge = info.allRuns.length > 1 ? ` · 이력 ${info.allRuns.length}회` : '';
+                return `
+                  <option value="${r.id}" ${isSelected ? 'selected' : ''} data-applicant="${esc(app)}">
+                    [${statusLabel}] ${esc(app)} (${r.mode || 'B1'}${countBadge})
+                  </option>
+                `;
+              } else {
+                return `
+                  <option value="__no_run__:${esc(app)}" ${isSelected ? 'selected' : ''} data-applicant="${esc(app)}">
+                    [미검토] ${esc(app)} (검토 필요)
+                  </option>
+                `;
+              }
+            }).join('') : '<option value="">접수된 신청자 없음</option>'}
           </select>
+
+          ${(selectedApplicant && applicantRunMap[selectedApplicant]?.allRuns.length > 1) ? `
+            <div class="row" style="gap: 4px; align-items: center;">
+              <span class="muted" style="font-size: 12px; white-space: nowrap;">차수:</span>
+              <select id="runHistorySelector" style="padding: 4px 8px; font-size: 12px; border-radius: 5px; border: 1px solid var(--border); background: #ffffff;">
+                ${applicantRunMap[selectedApplicant].allRuns.map((hr, idx) => `
+                  <option value="${hr.id}" ${hr.id === selectedRun?.id ? 'selected' : ''}>
+                    ${idx === 0 ? '★ 최신 회차' : `${applicantRunMap[selectedApplicant].allRuns.length - idx}차 검토`} (${new Date(hr.created_at).toLocaleDateString('ko-KR', {month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'})})
+                  </option>
+                `).join('')}
+              </select>
+            </div>
+          ` : ''}
         </div>
 
         <div class="row" style="gap: 8px;">
           ${selectedRun ? `
             <button type="button" id="openOnePagerBtn" class="primary" style="background: var(--teal); border-color: var(--teal); padding: 6px 14px; font-size: 13px;">
               📄 심사용 1페이지 요약표(One-Pager) 출력
+            </button>
+          ` : ''}
+          ${selectedApplicant ? `
+            <button type="button" id="deleteCurrentApplicantRunsBtn" class="ghost" style="border: 1px solid #fca5a5; color: #dc2626; padding: 6px 12px; font-size: 13px;" title="현재 신청자('${esc(selectedApplicant)}') 서류 및 검토 삭제">
+              🗑️ 신청자 삭제
             </button>
           ` : ''}
           <button type="button" class="ghost" id="openNewRunBtn2" style="border: 1px solid var(--border); padding: 6px 12px; font-size: 13px;">
@@ -258,14 +361,17 @@ async function renderRunsWorkspace() {
         </div>
 
         <!-- 서류 탭 목록 -->
-        <div style="max-height: 110px; overflow-y: auto; margin-bottom: 10px;">
+        <div style="max-height: 120px; overflow-y: auto; margin-bottom: 10px;">
           ${applicantDocs.map(doc => `
-            <button type="button" class="doc-tab-btn ${doc.id === activeDocId ? 'active' : ''}" data-doc-id="${doc.id}">
-              <div style="font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                ${doc.applicant ? '👤' : '🏛️'} ${esc(doc.category)}: ${esc(doc.name)}
-              </div>
-              <small class="muted" style="font-size: 10px;">v${doc.version} · ${doc.applicant || '공통 문서'}</small>
-            </button>
+            <div style="display: flex; align-items: center; gap: 4px; margin-bottom: 4px;">
+              <button type="button" class="doc-tab-btn ${doc.id === activeDocId ? 'active' : ''}" data-doc-id="${doc.id}" style="flex: 1; text-align: left; margin: 0;">
+                <div style="font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                  ${doc.applicant ? '👤' : '🏛️'} ${esc(doc.category)}: ${esc(doc.name)}
+                </div>
+                <small class="muted" style="font-size: 10px;">v${doc.version} · ${doc.applicant || '공통 문서'}</small>
+              </button>
+              <button type="button" class="ghost btn-pane-del-doc" data-doc-id="${doc.id}" data-doc-name="${esc(doc.name)}" title="이 서류('${esc(doc.name)}') 삭제" style="padding: 4px 7px; color: #dc2626; border: 1px solid #fca5a5; font-size: 11px; height: 100%;">✕</button>
+            </div>
           `).join('') || '<p class="muted" style="font-size:12px;">등록된 문서가 없습니다.</p>'}
         </div>
 
@@ -291,12 +397,18 @@ async function renderRunsWorkspace() {
           ${selectedRun ? renderNotebookFactSheet(selectedRun) : `
             <div style="text-align: center; padding: 48px 24px; background: #fafafa; border-radius: 12px; border: 2px dashed #cbd5e1; margin-top: 20px;">
               <span style="font-size: 40px; display: block; margin-bottom: 12px;">📑</span>
-              <h3 style="font-size: 16px; color: var(--navy); margin-bottom: 8px;">아직 AI 검토가 진행된 신청자가 없습니다.</h3>
+              <h3 style="font-size: 16px; color: var(--navy); margin-bottom: 8px;">
+                ${selectedApplicant ? `'${esc(selectedApplicant)}' 신청자의 AI 검토 결과가 없습니다.` : '선택된 검토 작업이 없습니다.'}
+              </h3>
               <p class="muted" style="font-size: 13px; max-width: 460px; margin: 0 auto 20px auto; line-height: 1.5;">
-                신청 서류를 먼저 등록한 후 AI 검토를 실행해 주세요.<br>검토가 완료되면 사실 기록부와 원문 인용구가 이곳에 자동으로 연동됩니다.
+                ${selectedApplicant ? '등록된 서류를 바탕으로 필수 서류 완비 여부와 지원 자격을 AI로 대조·판정하세요.' : '신청 서류를 먼저 등록한 후 AI 검토를 실행해 주세요.'}
               </p>
               <div class="row" style="justify-content: center; gap: 10px;">
-                <button type="button" class="primary" id="emptyPaneUploadBtn" style="padding: 9px 18px; font-size: 13px;">＋ 신청 서류 등록하기</button>
+                ${selectedApplicant ? `
+                  <button type="button" class="primary btn-trigger-applicant-run" data-applicant="${esc(selectedApplicant)}" style="padding: 9px 18px; font-size: 13px; background: var(--teal); border-color: var(--teal);">⚡ 지금 AI 검토 실행</button>
+                ` : `
+                  <button type="button" class="primary" id="emptyPaneUploadBtn" style="padding: 9px 18px; font-size: 13px;">＋ 신청 서류 등록하기</button>
+                `}
                 <button type="button" class="ghost" id="emptyPaneGotoIntakeBtn" style="border: 1px solid var(--border); padding: 9px 18px; font-size: 13px;">📑 서류 접수 매트릭스로 이동</button>
               </div>
             </div>
@@ -349,11 +461,40 @@ async function renderRunsWorkspace() {
   $('#emptyPaneGotoIntakeBtn')?.addEventListener('click', () => switchRunsTab('intake'));
 
   $('#runSelector')?.addEventListener('change', (e) => {
-    selectRunItem(e.target.value);
+    const val = e.target.value;
+    if (val.startsWith('__no_run__:')) {
+      const app = val.replace('__no_run__:', '');
+      switchRunsTab('3pane', null, app);
+    } else {
+      const opt = e.target.selectedOptions?.[0];
+      const app = opt?.getAttribute('data-applicant');
+      switchRunsTab('3pane', val, app);
+    }
   });
 
-  $('#openNewRunBtn')?.addEventListener('click', () => openNewRunModal(targetApplicant || ''));
-  $('#openNewRunBtn2')?.addEventListener('click', () => openNewRunModal(targetApplicant || ''));
+  $('#runHistorySelector')?.addEventListener('change', (e) => {
+    const val = e.target.value;
+    if (val) switchRunsTab('3pane', val, selectedApplicant);
+  });
+
+  document.querySelectorAll('.btn-trigger-applicant-run').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      const app = e.currentTarget.getAttribute('data-applicant');
+      if (app) openAIReviewModal(app);
+    });
+  });
+
+  $('#deleteCurrentApplicantRunsBtn')?.addEventListener('click', () => {
+    const app = selectedApplicant || selectedRun?.applicant;
+    if (!app) return;
+    deleteApplicantConfirm(app, async () => {
+      state.data = await get(`/api/projects/${state.p}/overview`);
+      switchRunsTab('intake');
+    });
+  });
+
+  $('#openNewRunBtn')?.addEventListener('click', () => openNewRunModal(selectedApplicant || targetApplicant || ''));
+  $('#openNewRunBtn2')?.addEventListener('click', () => openNewRunModal(selectedApplicant || targetApplicant || ''));
 
   $('#openOnePagerBtn')?.addEventListener('click', () => {
     if (selectedRun) openOnePagerModal(selectedRun);
@@ -371,6 +512,28 @@ async function renderRunsWorkspace() {
     $('#toggleRunsChunkViewBtn').style.cssText = 'padding: 2px 6px; font-size: 11px; border: 1px solid var(--border); border-radius: 4px; background: #e0f2fe; color: #0369a1; font-weight: 700;';
     $('#toggleRunsPaperViewBtn').style.cssText = 'padding: 2px 6px; font-size: 11px; border: 1px solid var(--border); border-radius: 4px; background: #fff; color: inherit;';
     if (activeDocId) loadDocumentChunks(activeDocId);
+  });
+
+  // 3-Pane 상단 신청자 삭제 버튼
+  $('#deleteCurrentApplicantRunsBtn')?.addEventListener('click', () => {
+    if (!selectedRun?.applicant) return;
+    deleteApplicantConfirm(selectedRun.applicant, async () => {
+      state.data = await get(`/api/projects/${state.p}/overview`);
+      switchRunsTab('intake');
+    });
+  });
+
+  // 3-Pane 좌측 개별 서류 삭제 버튼
+  document.querySelectorAll('.btn-pane-del-doc').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const docId = btn.getAttribute('data-doc-id');
+      const docName = btn.getAttribute('data-doc-name');
+      deleteDocumentConfirm(docId, docName, async () => {
+        state.data = await get(`/api/projects/${state.p}/overview`);
+        renderRunsWorkspace();
+      });
+    });
   });
 
   // 서류 탭 클릭
@@ -473,14 +636,19 @@ function bindCommonTabEvents() {
 /**
  * 탭 전환 함수 (부드러운 화면 전환 및 URL 동기화)
  */
-function switchRunsTab(targetTab, runId = null) {
+function switchRunsTab(targetTab, runId = null, applicant = null) {
   currentRunsTab = targetTab;
   const currentParams = new URLSearchParams(window.location.search);
   currentParams.set('tab', targetTab);
   if (runId) {
     currentParams.set('runId', runId);
-  } else if (targetTab === 'intake') {
+  } else {
     currentParams.delete('runId');
+  }
+  if (applicant) {
+    currentParams.set('applicant', applicant);
+  } else if (targetTab === 'intake') {
+    currentParams.delete('applicant');
   }
   const newUrl = `${window.location.pathname}?${currentParams.toString()}`;
   window.history.pushState({}, '', newUrl);

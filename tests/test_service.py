@@ -535,5 +535,27 @@ def test_chamber_extension_beyond_round7_and_interjection(client):
     assert any('동의' in d['message'] or '종료' in d['message'] or '의결' in d['message'] for d in latest_agent_replies)
 
 
+def test_delete_applicant_and_documents(client):
+    pid = project(client, '삭제테스트사업')
+    # 홍길동 서류 2건 등록
+    d1 = s.save('document', {'project_id': pid, 'name': '홍길동_신청서.pdf', 'category': '신청서', 'applicant': '홍길동', 'allowed': True})
+    d2 = s.save('document', {'project_id': pid, 'name': '홍길동_사업계획서.pdf', 'category': '사업계획서', 'applicant': '홍길동', 'allowed': True})
+    d3 = s.save('document', {'project_id': pid, 'name': '타인_신청서.pdf', 'category': '신청서', 'applicant': '타인', 'allowed': True})
+
+    # 1) 개별 서류 삭제 테스트
+    r1 = client.delete(f'/api/projects/{pid}/documents/{d1["id"]}', headers={'X-VentureOps': 'local'})
+    assert r1.status_code == 200
+    assert s.get('document', d1['id']) is None
+    assert s.get('document', d2['id']) is not None
+
+    # 2) 신청자 일괄 삭제 테스트
+    r2 = client.delete(f'/api/projects/{pid}/applicants/홍길동', headers={'X-VentureOps': 'local'})
+    assert r2.status_code == 200
+    assert r2.json()['deleted_documents'] == 1
+    assert s.get('document', d2['id']) is None
+    assert s.get('document', d3['id']) is not None
+
+
+
 
 
