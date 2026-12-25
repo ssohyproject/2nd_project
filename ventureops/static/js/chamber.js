@@ -26,7 +26,7 @@ let chamberState = {
   customPersonas: null,
   personaConfigOpen: false,
   affinityFilter: 'all',
-  affinityViewMode: 'board', // 'board' (가로 횡스크롤 캔버스) | 'grid' (바둑판 다단 그리드) | 'wall' (벽면 모자이크)
+  affinityFilter: 'all', // 'all' | 'user' | 'agent' | 'field'
   interviewActivePersonaId: null,
   interviewHistory: {}, // { [pId]: [ { sender, text, sentiment, barrier_score, time } ] }
   interviewLogs: []
@@ -428,17 +428,17 @@ function renderChamberView() {
         <div style="margin-bottom: 10px; display: flex; flex-direction: column; gap: 4px;">
           <div style="font-size: 11px; font-weight: 600; color: #64748b;">💡 추천 인터뷰 질문 (클릭 시 자동 전송):</div>
           <div id="interviewPromptChips" style="display: flex; gap: 6px; flex-wrap: wrap;">
-            <button type="button" class="chip-btn" data-q="초기 시제품 제작을 위한 500만원 선불 바우처 지원 방식에 대해 어떻게 생각하시나요?" style="padding: 4px 10px; font-size: 11px; background: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe; border-radius: 14px; cursor: pointer;">
-              💬 시제품 500만원 바우처 선지급 의견
+            <button type="button" class="chip-btn" data-q="지금까지 초기 시제품을 제작할 때 비용과 외주 문제는 어떤 방식으로 해결해 오셨나요?" style="padding: 4px 10px; font-size: 11px; background: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe; border-radius: 14px; cursor: pointer;">
+              💬 기존 시제품 제작·조달 방식
             </button>
-            <button type="button" class="chip-btn" data-q="사업비 정산 및 증빙 서류 제출 과정에서 가장 부담스럽거나 두려운 점은 무엇인가요?" style="padding: 4px 10px; font-size: 11px; background: #fef3c7; color: #92400e; border: 1px solid #fde68a; border-radius: 14px; cursor: pointer;">
-              💬 정산 및 증빙 서류 부담 요인
+            <button type="button" class="chip-btn" data-q="과거 지원사업 신청이나 사업비 정산 과정에서 가장 시간이 오래 걸렸던 구체적인 경험을 들려주세요." style="padding: 4px 10px; font-size: 11px; background: #fef3c7; color: #92400e; border: 1px solid #fde68a; border-radius: 14px; cursor: pointer;">
+              💬 과거 정산·서류 소요 경험
             </button>
-            <button type="button" class="chip-btn" data-q="1단계 25팀 중 중간 데모데이를 통해 10팀을 선발하는 사다리형 마일스톤 방식에 동의하시나요?" style="padding: 4px 10px; font-size: 11px; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; border-radius: 14px; cursor: pointer;">
-              💬 2단계 사다리형 마일스톤 선발 동의 여부
+            <button type="button" class="chip-btn" data-q="단계별 중간 평가나 데모데이를 준비할 때 실제 제품 개발 일정과는 어떤 방식으로 병행하시나요?" style="padding: 4px 10px; font-size: 11px; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; border-radius: 14px; cursor: pointer;">
+              💬 중간평가·개발 일정 병행 방식
             </button>
-            <button type="button" class="chip-btn" data-q="자부담 10% 매칭 규정이나 법인 등기 요건이 지원을 망설이게 하나요?" style="padding: 4px 10px; font-size: 11px; background: #f5f3ff; color: #5b21b6; border: 1px solid #ddd6fe; border-radius: 14px; cursor: pointer;">
-              💬 자부담 10% 및 법인 요건 장벽
+            <button type="button" class="chip-btn" data-q="지원 요건(자부담 비율, 법인 설립 여부 등)을 검토할 때 팀 내부에서 가장 먼저 따져보는 기준은 무엇인가요?" style="padding: 4px 10px; font-size: 11px; background: #f5f3ff; color: #5b21b6; border: 1px solid #ddd6fe; border-radius: 14px; cursor: pointer;">
+              💬 지원 요건 검토 시 내부 기준
             </button>
           </div>
         </div>
@@ -463,29 +463,16 @@ function renderChamberView() {
         <!-- 동적 렌더링 -->
       </div>
 
-      <!-- 어피니티 다이어그램 전폭 화이트보드 뷰 (세로 스크롤 해소: 가로 캔버스 / 다단 그리드 / 벽면 모자이크) -->
+      <!-- 어피니티 다이어그램 클러스터 뷰 -->
       <div class="card" style="padding: 16px; background: #fff; border-radius: 8px; border: 1px solid var(--border);">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid #f1f5f9; flex-wrap: wrap; gap: 8px;">
           <div style="display: flex; align-items: center; gap: 8px;">
             <span style="font-size: 18px;">🧩</span>
             <div>
-              <strong style="font-size: 14px; color: var(--navy);">대규모 VoC 수렴형 어피니티 다이어그램 (Affinity Diagram / KJ Method)</strong>
-              <div class="muted" style="font-size: 11px;">수백 개에 달하는 초기 발산 의견(지원자 VoC, 예산심의, 행정검증, 심사기준 등)을 6대 정책 프레임워크로 집약·수렴한 KJ Method 다이어그램입니다.</div>
+              <strong style="font-size: 14px; color: var(--navy);">합성사용자 VoC 어피니티 다이어그램 (Affinity Diagram / KJ Method)</strong>
+              <div class="muted" style="font-size: 11px;">합성사용자 인터뷰와 심의 의견(예산·행정·심사기준 등)을 6대 정책 그룹으로 분류·정리한 KJ Method 다이어그램입니다.</div>
             </div>
             <span id="affinityTotalBadge" class="badge" style="font-size: 10.5px; background: #fef08a; color: #854d0e; font-weight: 700; margin-left: 4px;">총 65+장 관찰 메모지</span>
-          </div>
-
-          <!-- 뷰 모드 전환 버튼 3종 -->
-          <div style="display: flex; gap: 4px; background: #f1f5f9; padding: 3px; border-radius: 6px;">
-            <button type="button" id="affModeBoardBtn" class="ghost" style="padding: 4px 10px; font-size: 11.5px; background: ${chamberState.affinityViewMode === 'board' ? '#fff' : 'transparent'}; font-weight: ${chamberState.affinityViewMode === 'board' ? '700' : '500'}; color: ${chamberState.affinityViewMode === 'board' ? 'var(--navy)' : '#64748b'}; border: ${chamberState.affinityViewMode === 'board' ? '1px solid #cbd5e1' : 'none'}; border-radius: 4px; cursor: pointer;">
-              📂 ↔ 가로형 화이트보드
-            </button>
-            <button type="button" id="affModeGridBtn" class="ghost" style="padding: 4px 10px; font-size: 11.5px; background: ${chamberState.affinityViewMode === 'grid' ? '#fff' : 'transparent'}; font-weight: ${chamberState.affinityViewMode === 'grid' ? '700' : '500'}; color: ${chamberState.affinityViewMode === 'grid' ? 'var(--navy)' : '#64748b'}; border: ${chamberState.affinityViewMode === 'grid' ? '1px solid #cbd5e1' : 'none'}; border-radius: 4px; cursor: pointer;">
-              📐 바둑판 다단 그리드
-            </button>
-            <button type="button" id="affModeWallBtn" class="ghost" style="padding: 4px 10px; font-size: 11.5px; background: ${chamberState.affinityViewMode === 'wall' ? '#fff' : 'transparent'}; font-weight: ${chamberState.affinityViewMode === 'wall' ? '700' : '500'}; color: ${chamberState.affinityViewMode === 'wall' ? 'var(--navy)' : '#64748b'}; border: ${chamberState.affinityViewMode === 'wall' ? '1px solid #cbd5e1' : 'none'}; border-radius: 4px; cursor: pointer;">
-              🧱 벽면 모자이크
-            </button>
           </div>
         </div>
 
@@ -810,10 +797,7 @@ function bindChamberEvents() {
     });
   });
 
-  // 3-3) 어피니티 다이어그램 뷰 모드 및 필터
-  $('#affModeBoardBtn')?.addEventListener('click', () => setAffinityViewMode('board'));
-  $('#affModeGridBtn')?.addEventListener('click', () => setAffinityViewMode('grid'));
-  $('#affModeWallBtn')?.addEventListener('click', () => setAffinityViewMode('wall'));
+  // 3-3) 어피니티 다이어그램 필터
   document.querySelectorAll('.aff-filter-btn').forEach(btn => {
     btn.addEventListener('click', (e) => setAffinityFilter(e.target.dataset.filter));
   });
@@ -1213,20 +1197,20 @@ function renderInterviewPromptChips() {
 
   const chips = [
     {
-      label: `💬 [선발 규모] ${scale} 선발 경쟁률 체감 의견`,
-      q: `공고문에 명시된 ${scale} 선발 규모와 경쟁 방식에 대해 실제 지원자로서 어떻게 체감하시나요?`
+      label: `💬 [선발 구조] ${scale} 기준 팀 내 준비 전략`,
+      q: `공고문의 ${scale} 선발 구조를 보고, 팀 내부에서 어떤 준비 전략이나 우선순위를 세우셨나요?`
     },
     {
-      label: `💬 [예산 지원] ${budget} 중 시제품/바우처 선지급 의견`,
-      q: `총 ${budget} 지원금 중 시제품 제작이나 연구용 바우처를 초기에 선집행할 수 있게 해주는 제도에 대해 어떻게 생각하시나요?`
+      label: `💬 [자금 집행] ${budget} 규모 실제 집행 순서`,
+      q: `총 ${budget} 규모의 자금이 실제로 확보된다면, 가장 먼저 어떤 항목에 어떤 순서로 집행하실 계획인가요?`
     },
     {
-      label: `💬 [행정 정산] ${budgetWatch.length > 15 ? budgetWatch.substring(0, 15) + '...' : budgetWatch} 부담 여부`,
-      q: `에이전트들이 합의한 '${budgetWatch}' 관리 지침에 대해 팀의 행정적 부담이나 건의사항이 있으신가요?`
+      label: `💬 [관리 기준] ${budgetWatch.length > 15 ? budgetWatch.substring(0, 15) + '...' : budgetWatch} 대응 방식`,
+      q: `'${budgetWatch}' 기준을 실제로 충족하려면 현재 팀의 운영 방식에서 무엇을 어떻게 조정해야 하나요?`
     },
     {
-      label: `💬 [심사 기준] ${evalMetric.length > 15 ? evalMetric.substring(0, 15) + '...' : evalMetric} 준비 소감`,
-      q: `심사 평가지표인 '${evalMetric}' 기준을 볼 때 서류 및 발표 평가에서 합격할 자신이 있으신가요?`
+      label: `💬 [평가지표] ${evalMetric.length > 15 ? evalMetric.substring(0, 15) + '...' : evalMetric} 실적 정리`,
+      q: `'${evalMetric}' 평가 기준에 맞춰 지난 3개월간의 실적을 정리할 때, 가장 설명하기 까다로운 부분은 무엇인가요?`
     }
   ];
 
@@ -1657,25 +1641,8 @@ function renderSyntheticCards(users) {
 }
 
 // ----------------------------------------------------
-// 어피니티 다이어그램 뷰 모드 및 필터링 제어
+// 어피니티 다이어그램 필터링 제어
 // ----------------------------------------------------
-function setAffinityViewMode(mode) {
-  chamberState.affinityViewMode = mode;
-  const modes = ['board', 'grid', 'wall'];
-  modes.forEach(m => {
-    const cap = m.charAt(0).toUpperCase() + m.slice(1);
-    const btn = $(`#affMode${cap}Btn`);
-    if (!btn) return;
-    const active = mode === m;
-    btn.style.fontWeight = active ? '700' : '500';
-    btn.style.color = active ? 'var(--navy)' : '#64748b';
-    btn.style.background = active ? '#fff' : 'transparent';
-    btn.style.border = active ? '1px solid #cbd5e1' : 'none';
-  });
-  if (chamberState.serviceDesignData) {
-    renderAffinitySection(chamberState.serviceDesignData.affinity_clusters || []);
-  }
-}
 
 function setAffinityFilter(filterKey) {
   chamberState.affinityFilter = filterKey;
@@ -2189,7 +2156,7 @@ function renderServiceDesignContent(res) {
   }
   // 2) 1:1 대화형 심층 인터뷰 콘솔 동기화
   renderInterviewConsole();
-  // 3) 대규모 어피니티 다이어그램 렌더링 (가로형 화이트보드 캔버스 / 다단 그리드 / 벽면 모자이크)
+  // 3) 어피니티 다이어그램 렌더링 (다단 그리드)
   renderAffinitySection(res.affinity_clusters || []);
 }
 
@@ -2199,7 +2166,6 @@ function renderAffinitySection(clusters) {
   if (!affArea) return;
 
   const filter = chamberState.affinityFilter || 'all';
-  const mode = chamberState.affinityViewMode || 'board';
   const meta = chamberState.serviceDesignData?.workshop_meta || {
     title: '서비스디자인 Co-Design 워크숍 (합성 FGI 패널 4인 × 다학제 심의관 5인)',
     facilitator: 'Lead Service Design Facilitator',
@@ -2242,84 +2208,20 @@ function renderAffinitySection(clusters) {
   const totalBadge = $('#affinityTotalBadge');
   if (totalBadge) totalBadge.textContent = `총 ${totalCardsCount}장 관찰 메모지 집적`;
 
-  if (mode === 'wall') {
-    // 1) 전체 벽면 모자이크 뷰: 모든 포스트잇이 하나의 큰 벽면에 빽빽하게 배치
-    let allCards = [];
-    clusters.forEach(c => {
-      (c.cards || []).forEach(card => {
-        if (matchFilter(card)) {
-          allCards.push({ ...card, clusterTheme: c.theme, clusterBorder: c.border_color });
-        }
-      });
-    });
-
-    affArea.innerHTML = `
-      ${workshopMetaBanner}
-      <div style="background: #f1f5f9; padding: 14px; border-radius: 8px; border: 1px solid #cbd5e1; box-shadow: inset 0 2px 4px rgba(0,0,0,0.04);">
-        <div style="font-size: 11.5px; color: #475569; margin-bottom: 12px; font-weight: 600;">
-          🧱 KJ Method 전면 뷰: 수집된 원시 포스트잇 VoC ${allCards.length}장이 전면에 배치되어 상향식 수렴을 준비합니다.
-        </div>
-        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px;">
-          ${allCards.map((card, idx) => renderSingleStickyNote(card, idx)).join('')}
-        </div>
-      </div>
-    `;
-    return;
-  }
-
-  if (mode === 'grid') {
-    // 2) 바둑판 다단 그리드 뷰: 2~3열 격자 배치로 세로 스크롤을 대폭 단축
-    affArea.innerHTML = `
-      ${workshopMetaBanner}
-      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px;">
-        ${clusters.map((c, cIdx) => {
-          const visibleCards = (c.cards || []).filter(matchFilter);
-          return `
-            <div style="background: #fafaf9; border: 1px solid ${c.border_color || '#cbd5e1'}; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; box-shadow: 0 1px 3px rgba(0,0,0,0.03);">
-              <div style="background: ${c.border_color || '#0d9488'}; color: #ffffff; padding: 8px 10px; border-radius: 6px; box-shadow: 1px 2px 4px rgba(0,0,0,0.1);">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;">
-                  <span style="font-size: 9.5px; opacity: 0.9; font-weight: 700; letter-spacing: 0.3px;">🎯 KJ 핵심 인사이트 테마</span>
-                  <span class="badge" style="background: rgba(255,255,255,0.25); color: #fff; font-size: 9.5px; border: none; font-weight: 700;">${visibleCards.length}장</span>
-                </div>
-                <strong style="font-size: 12.5px; color: #ffffff; display: block; margin-top: 2px;">${esc(c.theme || '')}</strong>
-                ${c.criterion ? `<div style="font-size: 10px; background: rgba(0,0,0,0.2); border-radius: 4px; padding: 2px 6px; margin-top: 4px; display: inline-block;">🔍 분류 기준: ${esc(c.criterion)}</div>` : ''}
-              </div>
-              <div style="font-size: 11px; color: #64748b; margin: 6px 2px 4px 2px; font-style: italic; line-height: 1.35;">
-                📌 ${esc(c.summary || '')}
-              </div>
-              ${c.facilitator_note ? `
-                <div style="font-size: 10px; color: #0284c7; background: #e0f2fe; border: 1px solid #bae6fd; border-radius: 4px; padding: 4px 6px; margin-bottom: 8px; line-height: 1.3;">
-                  🧭 <b>퍼실리테이터 조율:</b> ${esc(c.facilitator_note)}
-                </div>
-              ` : ''}
-              <div style="display: flex; flex-direction: column; gap: 8px; max-height: 480px; overflow-y: auto; padding: 2px;">
-                ${visibleCards.map((card, idx) => renderSingleStickyNote(card, idx)).join('')}
-              </div>
-            </div>
-          `;
-        }).join('')}
-      </div>
-    `;
-    return;
-  }
-
-  // 3) 가로형 화이트보드 캔버스 (기본 모드): 각 클러스터가 컬럼으로 가로 나열되어 좌우 횡스크롤 탐색 (세로 스크롤 고통 해결!)
+  // 다단 그리드 뷰
   affArea.innerHTML = `
     ${workshopMetaBanner}
-    <div style="display: flex; gap: 16px; overflow-x: auto; padding-bottom: 14px; align-items: stretch; scroll-behavior: smooth;">
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px;">
       ${clusters.map((c, cIdx) => {
         const visibleCards = (c.cards || []).filter(matchFilter);
         return `
-          <div style="flex: 0 0 320px; max-width: 340px; background: #fafaf9; border: 1px solid ${c.border_color || '#cbd5e1'}; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; box-shadow: 0 1px 3px rgba(0,0,0,0.04);">
-            <!-- 테마 헤더 포스트잇 -->
+          <div style="background: #fafaf9; border: 1px solid ${c.border_color || '#cbd5e1'}; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; box-shadow: 0 1px 3px rgba(0,0,0,0.03);">
             <div style="background: ${c.border_color || '#0d9488'}; color: #ffffff; padding: 8px 10px; border-radius: 6px; box-shadow: 1px 2px 4px rgba(0,0,0,0.1);">
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;">
                 <span style="font-size: 9.5px; opacity: 0.9; font-weight: 700; letter-spacing: 0.3px;">🎯 KJ 핵심 인사이트 테마</span>
-                <span class="badge" style="background: rgba(255,255,255,0.25); color: #fff; font-size: 9.5px; border: none; font-weight: 700;">
-                  ${visibleCards.length}장
-                </span>
+                <span class="badge" style="background: rgba(255,255,255,0.25); color: #fff; font-size: 9.5px; border: none; font-weight: 700;">${visibleCards.length}장</span>
               </div>
-              <strong style="font-size: 12.5px; color: #ffffff; display: block; line-height: 1.35;">${esc(c.theme || '')}</strong>
+              <strong style="font-size: 12.5px; color: #ffffff; display: block; margin-top: 2px;">${esc(c.theme || '')}</strong>
               ${c.criterion ? `<div style="font-size: 10px; background: rgba(0,0,0,0.2); border-radius: 4px; padding: 2px 6px; margin-top: 4px; display: inline-block;">🔍 분류 기준: ${esc(c.criterion)}</div>` : ''}
             </div>
             <div style="font-size: 11px; color: #64748b; margin: 6px 2px 4px 2px; font-style: italic; line-height: 1.35;">
@@ -2330,9 +2232,7 @@ function renderAffinitySection(clusters) {
                 🧭 <b>퍼실리테이터 조율:</b> ${esc(c.facilitator_note)}
               </div>
             ` : ''}
-
-            <!-- 개별 관찰 원시 포스트잇 군집 -->
-            <div style="display: flex; flex-direction: column; gap: 8px; overflow-y: auto; max-height: 520px; padding: 2px;">
+            <div style="display: flex; flex-direction: column; gap: 8px; max-height: 480px; overflow-y: auto; padding: 2px;">
               ${visibleCards.map((card, idx) => renderSingleStickyNote(card, idx)).join('')}
             </div>
           </div>
